@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Hand, Package, Pause } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Hand, MessageSquare, Package, Pause } from 'lucide-react';
 import { computeDpadInput, triggerHaptic } from '../game/mobile';
 
 interface TouchControlsProps {
   sneaking: boolean;
   flying: boolean;
+  guiScale?: number;
   onMove: (x: number, z: number) => void;
   onToggleSneak: () => void;
   onJumpChange: (held: boolean) => void;
@@ -12,6 +13,7 @@ interface TouchControlsProps {
   onMiningChange: (active: boolean) => void;
   onInteract: () => void;
   onOpenInventory: () => void;
+  onOpenChat?: () => void;
   onPause: () => void;
 }
 
@@ -21,6 +23,7 @@ const TAP_MAX_MOVE_PX = 12;
 export const TouchControls: React.FC<TouchControlsProps> = ({
   sneaking,
   flying,
+  guiScale = 1,
   onMove,
   onToggleSneak,
   onJumpChange,
@@ -28,6 +31,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onMiningChange,
   onInteract,
   onOpenInventory,
+  onOpenChat,
   onPause,
 }) => {
   const lookZoneRef = useRef<HTMLDivElement | null>(null);
@@ -325,9 +329,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         aria-label="Camera look and block interaction area"
       />
 
-      {/* Top-center dedicated mobile quick buttons: Inventory (E) and Pause */}
+      {/* Top-center dedicated mobile quick buttons: Inventory (E), Chat (T), and Pause */}
       <div
-        className="fixed top-2 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-1.5"
+        className="fixed top-2 left-1/2 pointer-events-auto flex items-center gap-1.5"
+        style={{
+          transform: `translateX(-50%)${guiScale !== 1 ? ` scale(${guiScale})` : ''}`,
+          transformOrigin: 'top center',
+        }}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
@@ -340,6 +348,17 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           <Package className="w-3.5 h-3.5 text-[#ffd94a]" />
           <span>Inventory</span>
         </button>
+        {onOpenChat && (
+          <button
+            type="button"
+            data-testid="touch-btn-chat"
+            onClick={onOpenChat}
+            className="flex items-center gap-1.5 bg-[#14171d]/75 active:bg-[#2a3140]/90 border border-white/30 px-3 py-1.5 text-[11px] font-bold text-white mc-text-shadow cursor-pointer"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-[#8ed4ff]" />
+            <span>Chat</span>
+          </button>
+        )}
         <button
           type="button"
           data-testid="touch-btn-pause"
@@ -355,6 +374,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       <div
         ref={dpadRef}
         data-testid="touch-dpad"
+        style={{
+          transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
+          transformOrigin: 'bottom left',
+        }}
         className="fixed left-3 bottom-3 sm:left-5 sm:bottom-5 pointer-events-auto grid grid-cols-3 grid-rows-3 gap-1 w-[132px] h-[132px]"
       >
         <div />
@@ -411,7 +434,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
 
       {/* Bottom-Right: Prominent Round Jump Button + Quick Place/Use Button */}
-      <div className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 pointer-events-auto flex items-end gap-3">
+      <div
+        className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 pointer-events-auto flex items-end gap-3"
+        style={{
+          transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
+          transformOrigin: 'bottom right',
+        }}
+      >
         <button
           ref={placeBtnRef}
           type="button"

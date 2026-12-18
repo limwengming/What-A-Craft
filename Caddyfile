@@ -1,0 +1,14 @@
+ironclad6666.duckdns.org {
+	# Route WebSocket (/ws) and multiplayer room endpoints to Bun WS server on localhost:8080
+	@multiplayer {
+		path /ws* /api/mp/* /health
+	}
+	handle @multiplayer {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Serve What a Craft web app from Express/Vite on localhost:3000
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

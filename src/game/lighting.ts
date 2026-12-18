@@ -73,6 +73,12 @@ export function isLightTransparent(id: BlockId): boolean {
     case BlockId.Cobweb:
     case BlockId.Cactus:
     case BlockId.SugarCane:
+    case BlockId.OakSapling:
+    case BlockId.BirchSapling:
+    case BlockId.TallGrass:
+    case BlockId.Poppy:
+    case BlockId.Dandelion:
+    case BlockId.Lantern:
       return true;
     default:
       return false;
@@ -85,6 +91,7 @@ export function getBlockLightEmission(id: BlockId): number {
     case BlockId.Glowstone:
     case BlockId.Lava:
     case BlockId.RedstoneLampLit:
+    case BlockId.Lantern:
       return 15;
     case BlockId.Torch:
       return 14;

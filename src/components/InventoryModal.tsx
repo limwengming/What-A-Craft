@@ -32,6 +32,7 @@ interface InventoryModalProps {
   inventory: Array<InventorySlot | null>;
   chestSlots: Array<InventorySlot | null> | null;
   blockIcons: Record<BlockId, string>;
+  guiScale?: number;
   onUpdateInventory: (next: Array<InventorySlot | null>) => void;
   onUpdateChest: (pos: [number, number, number], next: Array<InventorySlot | null>) => void;
   onDropItemToWorld?: (item: InventorySlot) => void;
@@ -71,6 +72,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   inventory,
   chestSlots,
   blockIcons,
+  guiScale = 1,
   onUpdateInventory,
   onUpdateChest,
   onDropItemToWorld,
@@ -483,6 +485,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       <div
         className="mc-gui-panel w-full max-w-3xl max-h-[92vh] overflow-y-auto p-4 sm:p-5 text-[#2d2d2d]"
         data-testid="inventory-panel"
+        style={{
+          transform: guiScale < 1 ? `scale(${guiScale})` : undefined,
+          transformOrigin: 'center center',
+        }}
       >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-[#7b7b7b]">

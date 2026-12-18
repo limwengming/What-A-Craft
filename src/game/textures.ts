@@ -17,47 +17,47 @@ function pick<T>(arr: readonly T[], rand: () => number): T {
 
 const TILE_PAINTERS: Record<number, TilePainter> = {
   [ATLAS_TILES.GRASS_TOP]: (put, rand) => {
-    const palette = ['#5b9f3c', '#64ac42', '#508f34', '#6eb64a', '#57963a'];
+    const palette = ['#54a336', '#62b541', '#4a912e', '#6ec44b', '#529c35'];
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         put(x, y, pick(palette, rand));
       }
     }
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 22; i++) {
       const x = Math.floor(rand() * 16);
       const y = Math.floor(rand() * 15);
-      put(x, y, '#79c252');
-      put(x, y + 1, '#447c2a');
+      put(x, y, '#7fd656');
+      put(x, y + 1, '#3e7c24');
     }
   },
 
   [ATLAS_TILES.GRASS_SIDE]: (put, rand) => {
-    const dirt = ['#875e40', '#7a5337', '#946848', '#6f4b31'];
-    const grass = ['#5a9e3b', '#67b044', '#4d8a31', '#72bc4d'];
+    const dirt = ['#8b5e3c', '#7c5133', '#986945', '#6e472c'];
+    const grass = ['#57a538', '#66b944', '#4a902d', '#75ca4f'];
     const overhang = [4, 5, 4, 3, 5, 6, 4, 3, 4, 5, 5, 3, 4, 6, 4, 3];
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         if (y < overhang[x]) {
-          put(x, y, y === overhang[x] - 1 ? '#457b2b' : pick(grass, rand));
+          put(x, y, y === overhang[x] - 1 ? '#3e7825' : pick(grass, rand));
         } else {
           const c = pick(dirt, rand);
-          put(x, y, rand() < 0.08 ? '#65696f' : c);
+          put(x, y, rand() < 0.09 ? '#62666d' : c);
         }
       }
     }
   },
 
   [ATLAS_TILES.DIRT]: (put, rand) => {
-    const dirt = ['#875e40', '#795236', '#926748', '#6d4a30', '#81593c'];
+    const dirt = ['#8a5d3b', '#794f31', '#976744', '#6b452a', '#825737'];
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
-        put(x, y, rand() < 0.07 ? '#63686f' : pick(dirt, rand));
+        put(x, y, rand() < 0.08 ? '#61666e' : pick(dirt, rand));
       }
     }
   },
 
   [ATLAS_TILES.STONE]: (put, rand) => {
-    const greys = ['#7e8389', '#888d94', '#747980', '#8f949b', '#6b7077'];
+    const greys = ['#7c8188', '#8b9097', '#70757c', '#959aa2', '#666b72'];
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         put(x, y, pick(greys, rand));
@@ -65,8 +65,8 @@ const TILE_PAINTERS: Record<number, TilePainter> = {
     }
     for (let row = 3; row < 16; row += 5) {
       for (let x = 0; x < 16; x++) {
-        if (rand() > 0.25) put(x, row, '#60656c');
-        if (row > 0 && rand() > 0.55) put(x, row - 1, '#989da4');
+        if (rand() > 0.22) put(x, row, '#5b6067');
+        if (row > 0 && rand() > 0.48) put(x, row - 1, '#9fa5ad');
       }
     }
   },
@@ -142,23 +142,23 @@ const TILE_PAINTERS: Record<number, TilePainter> = {
         const dy = Math.abs(y - 7.5);
         const ring = Math.max(dx, dy);
         if (ring > 6.5) {
-          put(x, y, rand() > 0.4 ? '#5a3d24' : '#4a311c');
+          put(x, y, rand() > 0.4 ? '#563920' : '#432a17');
         } else if (Math.floor(ring) % 2 === 0) {
-          put(x, y, '#b88f5c');
+          put(x, y, '#c49862');
         } else {
-          put(x, y, '#9b7346');
+          put(x, y, '#a07647');
         }
       }
     }
   },
 
   [ATLAS_TILES.OAK_LOG_SIDE]: (put, rand) => {
-    const bark = ['#68482c', '#5c3f26', '#745133', '#4f351f'];
+    const bark = ['#69472b', '#5c3c23', '#775233', '#4d321c'];
     for (let x = 0; x < 16; x++) {
       const darkStripe = x % 4 === 0 || x % 4 === 3;
       for (let y = 0; y < 16; y++) {
-        if (darkStripe && rand() > 0.3) {
-          put(x, y, '#4a311d');
+        if (darkStripe && rand() > 0.25) {
+          put(x, y, '#432b17');
         } else {
           put(x, y, pick(bark, rand));
         }
@@ -220,17 +220,21 @@ const TILE_PAINTERS: Record<number, TilePainter> = {
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         const border = x === 0 || x === 15 || y === 0 || y === 15;
-        const innerFrame = x === 1 || x === 14 || y === 1 || y === 14;
-        const glint = (x === 3 && y === 3) || (x === 4 && y === 2) || (x === 3 && y === 4) || (x === 12 && y === 12);
+        const innerHighlight = (x === 1 && y >= 1 && y <= 14) || (y === 1 && x >= 1 && x <= 14);
+        const glint =
+          (x === 3 && y === 3) ||
+          (x === 4 && y === 2) ||
+          (x === 2 && y === 4) ||
+          (x === 12 && y === 12) ||
+          (x === 11 && y === 13);
         if (border) {
-          put(x, y, 'rgba(174, 214, 232, 0.92)');
-        } else if (innerFrame) {
-          put(x, y, 'rgba(125, 176, 200, 0.55)');
+          put(x, y, 'rgba(176, 224, 240, 0.94)');
+        } else if (innerHighlight) {
+          put(x, y, 'rgba(222, 246, 255, 0.38)');
         } else if (glint) {
-          put(x, y, 'rgba(240, 252, 255, 0.85)');
-        } else {
-          put(x, y, 'rgba(195, 234, 248, 0.24)');
+          put(x, y, 'rgba(244, 253, 255, 0.9)');
         }
+        // Leave center interior 100% transparent so glass panes & windows are crystal clear!
       }
     }
   },
@@ -858,6 +862,159 @@ const TILE_PAINTERS: Record<number, TilePainter> = {
       }
     }
   },
+
+  [ATLAS_TILES.OAK_SAPLING]: (put, rand) => {
+    for (let y = 9; y < 16; y++) {
+      put(7, y, '#6e4926');
+      put(8, y, '#54361b');
+    }
+    const greens = ['#4e9632', '#61b33e', '#3c7a24', '#72c74b'];
+    for (let y = 2; y <= 10; y++) {
+      for (let x = 3; x <= 12; x++) {
+        const dist = Math.abs(x - 7.5) + Math.abs(y - 6) * 0.9;
+        if (dist <= 4.3 && rand() > 0.14) {
+          put(x, y, pick(greens, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.BIRCH_SAPLING]: (put, rand) => {
+    for (let y = 8; y < 16; y++) {
+      put(7, y, y % 3 === 0 ? '#3a3d40' : '#ece9df');
+      put(8, y, '#d2cfc4');
+    }
+    const leaves = ['#6eb84c', '#82cc5b', '#569939', '#94db6a'];
+    for (let y = 2; y <= 9; y++) {
+      for (let x = 4; x <= 11; x++) {
+        const dist = Math.abs(x - 7.5) + Math.abs(y - 5.5);
+        if (dist <= 4.0 && rand() > 0.16) {
+          put(x, y, pick(leaves, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.TALL_GRASS]: (put, rand) => {
+    const blades = ['#53a034', '#67ba44', '#418427', '#79cf52'];
+    const tips = [3, 6, 4, 8, 5, 2, 7, 4, 6, 3, 5, 8, 4, 6];
+    for (let i = 0; i < tips.length; i++) {
+      const x = 1 + i;
+      const topY = tips[i];
+      for (let y = topY; y < 16; y++) {
+        if (y === topY || rand() > 0.15) {
+          put(x, y, y <= topY + 2 ? '#80d857' : pick(blades, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.POPPY]: (put) => {
+    for (let y = 7; y < 16; y++) {
+      put(7, y, '#3b7d26');
+      put(8, y, '#4e9c35');
+    }
+    put(6, 11, '#4e9c35');
+    put(9, 10, '#4e9c35');
+    // Crimson petals
+    const petals: Array<[number, number, string]> = [
+      [6, 3, '#c41e1e'], [7, 3, '#e33030'], [8, 3, '#e33030'], [9, 3, '#c41e1e'],
+      [5, 4, '#c41e1e'], [6, 4, '#ef4242'], [7, 4, '#241c1a'], [8, 4, '#241c1a'], [9, 4, '#ef4242'], [10, 4, '#c41e1e'],
+      [5, 5, '#b81a1a'], [6, 5, '#e33030'], [7, 5, '#241c1a'], [8, 5, '#241c1a'], [9, 5, '#e33030'], [10, 5, '#b81a1a'],
+      [6, 6, '#9e1515'], [7, 6, '#c41e1e'], [8, 6, '#c41e1e'], [9, 6, '#9e1515'],
+    ];
+    for (const [px, py, c] of petals) put(px, py, c);
+  },
+
+  [ATLAS_TILES.DANDELION]: (put) => {
+    for (let y = 8; y < 16; y++) {
+      put(7, y, '#3f8527');
+      put(8, y, '#54a336');
+    }
+    put(6, 12, '#54a336');
+    put(9, 11, '#54a336');
+    for (let y = 3; y <= 7; y++) {
+      for (let x = 5; x <= 10; x++) {
+        if ((x === 5 || x === 10) && (y === 3 || y === 7)) continue;
+        const inner = x >= 7 && x <= 8 && y >= 4 && y <= 6;
+        put(x, y, inner ? '#f5b81d' : '#ffea42');
+      }
+    }
+  },
+
+  [ATLAS_TILES.STONE_BRICKS]: (put, rand) => {
+    const stones = ['#7f848c', '#8e939c', '#72777e', '#999ea6'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const mortarH = y === 0 || y === 8;
+        const mortarV = (y < 8 && x === 8) || (y >= 8 && x === 0);
+        if (mortarH || mortarV) {
+          put(x, y, '#4a4e54');
+        } else if (y === 1 || y === 9) {
+          put(x, y, '#a4a9b1');
+        } else {
+          put(x, y, pick(stones, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.BIRCH_PLANKS]: (put, rand) => {
+    const wood = ['#dfd0a3', '#d4c494', '#e8dab0', '#c8b887'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const seamH = y % 4 === 0;
+        const seamV = (Math.floor(y / 4) % 2 === 0 && x === 8) || (Math.floor(y / 4) % 2 === 1 && x === 2);
+        if (seamH || seamV) {
+          put(x, y, '#a49469');
+        } else if (y % 4 === 1) {
+          put(x, y, '#efe3bc');
+        } else {
+          put(x, y, pick(wood, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.SPRUCE_PLANKS]: (put, rand) => {
+    const wood = ['#744f2f', '#664326', '#825a37', '#5a3a1f'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const seamH = y % 4 === 0;
+        const seamV = (Math.floor(y / 4) % 2 === 0 && x === 8) || (Math.floor(y / 4) % 2 === 1 && x === 2);
+        if (seamH || seamV) {
+          put(x, y, '#3e2714');
+        } else if (y % 4 === 1) {
+          put(x, y, '#8f653f');
+        } else {
+          put(x, y, pick(wood, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.LANTERN]: (put, rand) => {
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const frame = x <= 1 || x >= 14 || y <= 2 || y >= 13;
+        if (frame) {
+          put(x, y, rand() > 0.4 ? '#2c3038' : '#3a404a');
+        } else {
+          const core = x >= 4 && x <= 11 && y >= 5 && y <= 10;
+          put(x, y, core ? '#ffe47a' : '#f5a524');
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.LANTERN_TOP]: (put, rand) => {
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const center = x >= 5 && x <= 10 && y >= 5 && y <= 10;
+        put(x, y, center ? '#484f5c' : rand() > 0.45 ? '#2c3038' : '#383e47');
+      }
+    }
+  },
 };
 
 export interface AtlasBundle {
@@ -1356,6 +1513,74 @@ function generateItemIcons(atlas: HTMLCanvasElement): Record<BlockId, string> {
       continue;
     }
 
+    if (id === BlockId.OakSapling || id === BlockId.BirchSapling) {
+      const birch = id === BlockId.BirchSapling;
+      ctx.fillStyle = birch ? '#e5e2d8' : '#6e4926';
+      ctx.fillRect(21, 24, 6, 17);
+      if (birch) {
+        ctx.fillStyle = '#3a3d40';
+        ctx.fillRect(21, 29, 3, 2);
+        ctx.fillRect(24, 35, 3, 2);
+      }
+      ctx.fillStyle = birch ? '#68b347' : '#3f7d27';
+      ctx.fillRect(11, 12, 26, 16);
+      ctx.fillStyle = birch ? '#8ad665' : '#5db33d';
+      ctx.fillRect(14, 8, 20, 16);
+      ctx.fillStyle = birch ? '#a3e87d' : '#79cf52';
+      ctx.fillRect(17, 10, 12, 8);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.TallGrass) {
+      const blades = [
+        [10, 19, '#4c9630'], [15, 13, '#62b841'], [20, 16, '#52a135'],
+        [25, 10, '#72c94d'], [30, 15, '#58ab3a'], [35, 20, '#4a8f2f'],
+      ] as const;
+      for (const [bx, by, col] of blades) {
+        ctx.fillStyle = col;
+        ctx.fillRect(bx, by, 4, 41 - by);
+        ctx.fillStyle = '#8ce063';
+        ctx.fillRect(bx, by, 3, 4);
+      }
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Poppy || id === BlockId.Dandelion) {
+      const isPoppy = id === BlockId.Poppy;
+      ctx.fillStyle = '#47942d';
+      ctx.fillRect(22, 22, 4, 19);
+      ctx.fillRect(18, 29, 4, 4);
+      ctx.fillRect(26, 26, 4, 4);
+      ctx.fillStyle = isPoppy ? '#d62424' : '#f7dc28';
+      ctx.fillRect(14, 10, 20, 14);
+      ctx.fillStyle = isPoppy ? '#f24b4b' : '#fff06b';
+      ctx.fillRect(16, 12, 16, 10);
+      ctx.fillStyle = isPoppy ? '#241a18' : '#e6a817';
+      ctx.fillRect(21, 14, 6, 6);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Lantern) {
+      // Top ring & iron frame
+      ctx.strokeStyle = '#383e47';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(20, 7, 8, 6);
+      ctx.fillStyle = '#2d323b';
+      ctx.fillRect(15, 13, 18, 5);
+      ctx.fillRect(13, 18, 22, 21);
+      ctx.fillStyle = '#f5a524';
+      ctx.fillRect(16, 20, 16, 15);
+      ctx.fillStyle = '#ffe985';
+      ctx.fillRect(19, 23, 10, 9);
+      ctx.fillStyle = '#2d323b';
+      ctx.fillRect(13, 36, 22, 4);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
     if (id === BlockId.RedBed) {
       // Classic side-angled Red Bed icon (wooden legs, red blanket, white pillow)
       ctx.fillStyle = '#734b24';
@@ -1536,3 +1761,21 @@ export function tileAtlasOriginAndSize(tileIdx: number): [number, number, number
   const v0 = 1 - (row + 1) * step;
   return [u0, v0, step, step];
 }
+
+export function mapBoxGeometryToBlock(geo: THREE.BoxGeometry, blockId: BlockId): void {
+  const def = getBlockDef(blockId);
+  const uvAttr = geo.getAttribute('uv') as THREE.BufferAttribute;
+  const sideTile = def.tiles.side;
+  const frontTile = def.tiles.front ?? sideTile;
+  const faceTiles = [sideTile, sideTile, def.tiles.top, def.tiles.bottom, frontTile, sideTile];
+  for (let f = 0; f < 6; f++) {
+    const r = tileUvRect(faceTiles[f]);
+    const base = f * 4;
+    uvAttr.setXY(base + 0, r.u0, r.v1);
+    uvAttr.setXY(base + 1, r.u1, r.v1);
+    uvAttr.setXY(base + 2, r.u0, r.v0);
+    uvAttr.setXY(base + 3, r.u1, r.v0);
+  }
+  uvAttr.needsUpdate = true;
+}
+

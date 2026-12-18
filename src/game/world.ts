@@ -91,6 +91,15 @@ export class VoxelWorld {
 
   /** Incremented whenever blocks change or chunks load so cached raycasts know when to refresh */
   revision = 1;
+  suppressDeltaEmit = false;
+  onDeltaEmit?: (
+    x: number,
+    y: number,
+    z: number,
+    id: BlockId,
+    state: number | undefined,
+    torchAttach: TorchAttach | undefined,
+  ) => void;
 
   // 1-slot hot cache to skip Map.get on consecutive reads within the same chunk
   private cachedChunkKey = -1;
@@ -383,14 +392,33 @@ export class VoxelWorld {
                 break;
               }
             }
+            continue;
+          }
+        }
+
+        // Natural Tall Grass, Poppy & Dandelion flora on sunny Grass plains (outside spawn & village)
+        if (surfBlock === BlockId.Grass && data[chunkIndex(lx, surfaceY + 1, lz)] === BlockId.Air) {
+          const floraHash = this.terrainNoise.hash2D(wx, wz, 521);
+          if (floraHash < 0.055) {
+            data[chunkIndex(lx, surfaceY + 1, lz)] = BlockId.TallGrass;
+          } else if (floraHash < 0.063) {
+            data[chunkIndex(lx, surfaceY + 1, lz)] = BlockId.Poppy;
+          } else if (floraHash < 0.071) {
+            data[chunkIndex(lx, surfaceY + 1, lz)] = BlockId.Dandelion;
           }
         }
       }
     }
 
-    // Stamp lookout tower & procedural wooden Village
-    this.stampLandmarkInChunk(cx, cz, data);
-    this.stampVillageInChunk(cx, cz, data);
+    // Stamp lookout tower & procedural wooden Village (never emit as player network deltas)
+    const prevSuppressGen = this.suppressDeltaEmit;
+    this.suppressDeltaEmit = true;
+    try {
+      this.stampLandmarkInChunk(cx, cz, data);
+      this.stampVillageInChunk(cx, cz, data);
+    } finally {
+      this.suppressDeltaEmit = prevSuppressGen;
+    }
     this.chunks.set(key, data);
     this.cachedChunkKey = key;
     this.cachedChunkData = data;
@@ -837,6 +865,16 @@ export class VoxelWorld {
 
     if (recordDelta) {
       this.modifications.set(bKey, id);
+      if (this.onDeltaEmit && !this.suppressDeltaEmit) {
+        this.onDeltaEmit(
+          x,
+          y,
+          z,
+          id,
+          this.blockStates.get(bKey),
+          id === BlockId.Torch ? (torchAttach ?? 'floor') : undefined,
+        );
+      }
     }
 
     const key = packChunkKey(cx, cz);
@@ -859,9 +897,23 @@ export class VoxelWorld {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
     const iz = Math.floor(z);
-    this.blockStates.set(blockKey(ix, iy, iz), state);
+    const bKey = blockKey(ix, iy, iz);
+    this.blockStates.set(bKey, state);
     const cx = ix >> 4;
     const cz = iz >> 4;
+    if (this.onDeltaEmit && !this.suppressDeltaEmit && this.hasChunk(cx, cz)) {
+      const curId = this.getBlockInt(ix, iy, iz);
+      if (curId !== BlockId.Air) {
+        this.onDeltaEmit(
+          ix,
+          iy,
+          iz,
+          curId,
+          state,
+          curId === BlockId.Torch ? this.torchMeta.get(bKey) : undefined,
+        );
+      }
+    }
     this.dirtyChunks.add(packChunkKey(cx, cz));
     const lx = ix & 15;
     const lz = iz & 15;
@@ -1336,6 +1388,15 @@ export class VoxelWorld {
     );
   }
 
+  canPlaceGroundPlant(x: number, y: number, z: number): boolean {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    if (iy <= 1 || iy >= CHUNK_HEIGHT) return false;
+    const below = this.getBlockInt(ix, iy - 1, iz);
+    return below === BlockId.Grass || below === BlockId.Dirt;
+  }
+
   private enqueueWaterCell(x: number, y: number, z: number): void {
     if (y <= 0 || y >= CHUNK_HEIGHT) return;
     if (!this.hasChunk(x >> 4, z >> 4)) return;
@@ -1373,9 +1434,12 @@ export class VoxelWorld {
    * Returns dirty chunk keys touched during this step so the engine can prioritize mesh rebuilds.
    */
   stepWaterFlow(maxUpdates = 24): number {
-    let updates = 0;
-    let processed = 0;
-    const limit = Math.min(this.waterQueue.length, maxUpdates * 3);
+    const prevSuppress = this.suppressDeltaEmit;
+    this.suppressDeltaEmit = true;
+    try {
+      let updates = 0;
+      let processed = 0;
+      const limit = Math.min(this.waterQueue.length, maxUpdates * 3);
 
     while (this.waterQueue.length > 0 && updates < maxUpdates && processed < limit) {
       const cell = this.waterQueue.shift()!;
@@ -1497,7 +1561,10 @@ export class VoxelWorld {
       }
     }
 
-    return updates;
+      return updates;
+    } finally {
+      this.suppressDeltaEmit = prevSuppress;
+    }
   }
 
   isSolidInt(x: number, y: number, z: number): boolean {

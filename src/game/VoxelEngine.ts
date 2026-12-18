@@ -40,7 +40,7 @@ import {
   TorchPlacement,
   VoxelLightUniforms,
 } from './mesher';
-import { triggerHaptic } from './mobile';
+import { detectMobileTouchDevice, triggerHaptic } from './mobile';
 import { MobVisualPool } from './mobMeshes';
 import {
   attackMob,
@@ -54,6 +54,8 @@ import {
   spawnMobInPool,
   stepMobs,
 } from './mobs';
+import { MpBlockEdit, MpSoundPayload } from './multiplayerClient';
+import { RemotePlayerPool, RemotePlayerSnapshot } from './remotePlayers';
 import {
   applyPlayerDamage,
   blockIntersectsPlayer,
@@ -156,6 +158,20 @@ export interface VoxelEngineCallbacks {
   onAtlasReady: (icons: Record<BlockId, string>, dirtBg: string) => void;
   onLoadProgress?: (progress: number, label: string) => void;
   onSleepStateChange?: (sleeping: boolean) => void;
+  onChatOpenRequest?: () => void;
+  onPlayerMoveSample?: (
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    pitch: number,
+    isSneaking: boolean,
+    isSprinting: boolean,
+    heldBlockId: number,
+  ) => void;
+  onLocalBlockEdits?: (edits: MpBlockEdit[]) => void;
+  onLocalSound?: (sound: MpSoundPayload) => void;
+  onLocalTntIgnite?: (x: number, y: number, z: number, fuse: number) => void;
 }
 
 interface ChunkMeshEntry {
@@ -163,6 +179,7 @@ interface ChunkMeshEntry {
   cz: number;
   opaqueMesh: THREE.Mesh | null;
   translucentMesh: THREE.Mesh | null;
+  cutoutMesh: THREE.Mesh | null;
   torches: TorchPlacement[];
   redstoneProps: RedstonePropPlacement[];
 }
@@ -255,7 +272,7 @@ const TORCH_LIGHT_POOL_SIZE = 8;
 const MAX_INSTANCED_TORCHES = 512;
 const MAX_REDSTONE_PROPS = 512;
 const MAX_DROPS = 64;
-const CHUNK_FRAME_BUDGET_MS = 4.0; // Hard 4ms per-frame budget for chunk generation & meshing
+const CHUNK_FRAME_BUDGET_MS = 3.0; // Hard 3ms per-frame budget for chunk generation & meshing
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -304,6 +321,7 @@ export class VoxelEngine {
   private readonly lightUniforms: VoxelLightUniforms = { uSkyBrightness: { value: 1.0 } };
   private readonly opaqueMat: THREE.MeshStandardMaterial;
   private readonly translucentMat: THREE.MeshStandardMaterial;
+  private readonly cutoutMat: THREE.MeshStandardMaterial;
   private readonly entityBlockMat: THREE.MeshStandardMaterial;
 
   private readonly sunLight: THREE.DirectionalLight;
@@ -364,8 +382,14 @@ export class VoxelEngine {
   private readonly mobPool: MobEntity[] = createMobPool();
   private readonly mobEvents: MobStepEvents = createMobStepEvents();
   private readonly mobVisuals: MobVisualPool;
+  private readonly remotePlayers: RemotePlayerPool;
   private targetMob: MobEntity | null = null;
   private mobSpawnTimer = 0;
+
+  private multiplayerActive = false;
+  private chatOpen = false;
+  private readonly pendingNetEdits: MpBlockEdit[] = [];
+  private readonly pendingNetEditIndex = new Map<string, number>();
 
   // Pooled 3D dropped items (zero geometry/mesh allocations during mining & combat)
   private readonly entityGroup = new THREE.Group();
@@ -396,6 +420,7 @@ export class VoxelEngine {
     jumpJustPressed: false,
     sneakHeld: false,
     sprintHeld: false,
+    autoJump: false,
   };
   private readonly physicsEvents: PhysicsStepEvents = createPhysicsEvents();
   private readonly rayHitScratch: RaycastHit = {
@@ -434,6 +459,8 @@ export class VoxelEngine {
   private lastSpaceTap = 0;
   private lastWTap = 0;
   private doubleTapSprinting = false;
+  private sprintToggled = false;
+  private touchSprintLatched = false;
   private leftMouseHeld = false;
   private dragLooking = false;
   private lastPointerX = 0;
@@ -491,7 +518,7 @@ export class VoxelEngine {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
-    this.settings = sanitizeSettings(initialSettings);
+    this.settings = sanitizeSettings(initialSettings, detectMobileTouchDevice() ? 6 : 12);
     this.audio.setVolume(this.settings.volume);
     this.audio.setMusicVolume(this.settings.musicVolume);
     this.audio.setMuted(this.settings.muted);
@@ -584,6 +611,18 @@ export class VoxelEngine {
     });
     applyAtlasTilingShader(this.translucentMat, this.lightUniforms);
 
+    this.cutoutMat = new THREE.MeshStandardMaterial({
+      map: this.atlas.texture,
+      color: 0xffffff,
+      vertexColors: true,
+      alphaTest: 0.5,
+      roughness: 0.9,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.25,
+    });
+    applyAtlasTilingShader(this.cutoutMat, this.lightUniforms);
+
     this.entityBlockMat = new THREE.MeshStandardMaterial({
       map: this.atlas.texture,
       color: 0xffffff,
@@ -641,8 +680,12 @@ export class VoxelEngine {
     this.scene.add(this.leverHandleInstanced);
     this.scene.add(this.pressurePlateInstanced);
 
-    // Pooled 3D articulated Mob visuals (Zombies, Pigs, Sheep)
+    // Pooled 3D articulated Mob visuals (Zombies, Pigs, Sheep, Cows, Chickens, Villagers)
     this.mobVisuals = new MobVisualPool(this.scene);
+
+    // Pooled 3D Multiplayer Steve avatars + overhead billboard nametags
+    this.remotePlayers = new RemotePlayerPool(this.atlas.texture);
+    this.scene.add(this.remotePlayers.group);
 
     // Pre-allocated pool of 64 floating 3D dropped item meshes (zero GC on break/drop)
     this.defaultDropGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
@@ -715,7 +758,7 @@ export class VoxelEngine {
     this.starsMesh.frustumCulled = false;
     this.scene.add(this.starsMesh);
 
-    // Drifting voxel clouds
+    // Drifting voxel clouds (high altitude Y=100+ with fog disabled so clouds stay crisp above mountains)
     const cloudCount = 28;
     const cloudGeo = new THREE.BoxGeometry(1, 1, 1);
     this.cloudMat = new THREE.MeshStandardMaterial({
@@ -724,17 +767,18 @@ export class VoxelEngine {
       metalness: 0.0,
       transparent: true,
       opacity: 0.88,
+      fog: false,
     });
     this.cloudsMesh = new THREE.InstancedMesh(cloudGeo, this.cloudMat, cloudCount);
     this.cloudsMesh.frustumCulled = false;
-    this.cloudsMesh.visible = this.settings.graphicsQuality === 'fancy';
+    this.cloudsMesh.visible = true;
     this.cloudOffsets = [];
     for (let i = 0; i < cloudCount; i++) {
       const angle = (i / cloudCount) * Math.PI * 2 + (i % 3) * 0.4;
       const radius = 14 + (i % 6) * 14;
       this.cloudOffsets.push({
         x: Math.cos(angle) * radius,
-        y: 54 + (i % 3) * 2.5,
+        y: 100 + (i % 3) * 3,
         z: Math.sin(angle) * radius,
         sx: 8 + (i % 4) * 3.5,
         sz: 5 + ((i + 2) % 3) * 3,
@@ -895,6 +939,7 @@ export class VoxelEngine {
     // Initialize world & player
     this.callbacks.onLoadProgress?.(64, 'Generating Terrain, Caves & Villages...');
     this.world = new VoxelWorld(initialSeed);
+    this.bindWorldDeltaEmitter();
     this.player = createInitialPlayerState(this.world);
     this.rebuildInitialWorld();
     this.updateSkyAndLighting(0);
@@ -949,14 +994,15 @@ export class VoxelEngine {
     const px = this.player.x;
     const pz = this.player.z;
 
-    // Spawn peaceful Pigs & Sheep in the sunny meadow & lookout courtyard
-    const passiveOffsets: Array<{ dx: number; dz: number; kind: 'pig' | 'sheep' }> = [
+    // Spawn peaceful Pigs, Sheep, Cows & Chickens in the sunny meadow & lookout courtyard
+    const passiveOffsets: Array<{ dx: number; dz: number; kind: 'pig' | 'sheep' | 'cow' | 'chicken' }> = [
       { dx: -11, dz: -7, kind: 'pig' },
       { dx: 7, dz: -10, kind: 'sheep' },
-      { dx: -4, dz: -17, kind: 'sheep' },
-      { dx: 12, dz: 5, kind: 'pig' },
+      { dx: -4, dz: -17, kind: 'cow' },
+      { dx: 12, dz: 5, kind: 'chicken' },
       { dx: -15, dz: 4, kind: 'sheep' },
-      { dx: 4, dz: 13, kind: 'pig' },
+      { dx: 4, dz: 13, kind: 'cow' },
+      { dx: 14, dz: -6, kind: 'chicken' },
     ];
     for (let i = 0; i < passiveOffsets.length; i++) {
       const o = passiveOffsets[i];
@@ -1160,6 +1206,10 @@ export class VoxelEngine {
       this.chunkGroup.remove(entry.translucentMesh);
       entry.translucentMesh.geometry.dispose();
     }
+    if (entry.cutoutMesh) {
+      this.chunkGroup.remove(entry.cutoutMesh);
+      entry.cutoutMesh.geometry.dispose();
+    }
   }
 
   private commitChunkMesh(key: number, cx: number, cz: number, builtGeo: ChunkMeshResult): void {
@@ -1170,6 +1220,7 @@ export class VoxelEngine {
 
     let opaqueMesh: THREE.Mesh | null = null;
     let translucentMesh: THREE.Mesh | null = null;
+    let cutoutMesh: THREE.Mesh | null = null;
 
     if (builtGeo.opaque) {
       opaqueMesh = new THREE.Mesh(builtGeo.opaque, this.opaqueMat);
@@ -1186,11 +1237,18 @@ export class VoxelEngine {
       this.chunkGroup.add(translucentMesh);
     }
 
+    if (builtGeo.cutout) {
+      cutoutMesh = new THREE.Mesh(builtGeo.cutout, this.cutoutMat);
+      cutoutMesh.position.set(cx * CHUNK_SIZE, 0, cz * CHUNK_SIZE);
+      this.chunkGroup.add(cutoutMesh);
+    }
+
     this.chunkMeshes.set(key, {
       cx,
       cz,
       opaqueMesh,
       translucentMesh,
+      cutoutMesh,
       torches: builtGeo.torches,
       redstoneProps: builtGeo.redstoneProps,
     });
@@ -1269,6 +1327,7 @@ export class VoxelEngine {
         } else {
           ready.result.opaque?.dispose();
           ready.result.translucent?.dispose();
+          ready.result.cutout?.dispose();
         }
       }
     }
@@ -1689,7 +1748,19 @@ export class VoxelEngine {
       this.handBlockMesh.scale.set(1.0, 0.52, 1.0);
     } else if (slot.id === BlockId.RedstoneDust || slot.id === BlockId.PressurePlate) {
       this.handBlockMesh.scale.set(0.9, 0.25, 0.9);
-    } else if (def.foodPoints > 0 || def.itemOnly) {
+    } else if (slot.id === BlockId.Lantern) {
+      this.handBlockMesh.scale.set(0.55, 0.72, 0.55);
+    } else if (
+      slot.id === BlockId.OakSapling ||
+      slot.id === BlockId.BirchSapling ||
+      slot.id === BlockId.TallGrass ||
+      slot.id === BlockId.Poppy ||
+      slot.id === BlockId.Dandelion ||
+      slot.id === BlockId.SugarCane ||
+      slot.id === BlockId.Cobweb ||
+      def.foodPoints > 0 ||
+      def.itemOnly
+    ) {
       this.handBlockMesh.scale.set(0.6, 0.6, 0.6);
     } else {
       this.handBlockMesh.scale.set(1, 1, 1);
@@ -1791,7 +1862,7 @@ export class VoxelEngine {
     }
   }
 
-  igniteTntAt(bx: number, by: number, bz: number, fuseSeconds = 4.0): void {
+  igniteTntAt(bx: number, by: number, bz: number, fuseSeconds = 4.0, broadcast = true): void {
     this.world.setBlock(bx, by, bz, BlockId.Air, true);
     this.prioritizeEditedChunkAt(bx, bz);
 
@@ -1820,6 +1891,10 @@ export class VoxelEngine {
     });
 
     this.audio.playFuse();
+    if (broadcast && this.multiplayerActive) {
+      this.callbacks.onLocalTntIgnite?.(bx, by, bz, fuseSeconds);
+      this.callbacks.onLocalSound?.({ kind: 'fuse', x: bx + 0.5, y: by + 0.5, z: bz + 0.5 });
+    }
     this.swingProgress = 1.0;
     this.hudDirty = true;
   }
@@ -1831,6 +1906,9 @@ export class VoxelEngine {
     const res = this.world.explodeSphere(cx, cy, cz, 3.6);
 
     this.audio.playExplosion();
+    if (this.multiplayerActive) {
+      this.callbacks.onLocalSound?.({ kind: 'explosion', x: tnt.x, y: tnt.y, z: tnt.z });
+    }
     this.cameraShake = Math.min(1.0, this.cameraShake + 0.75);
     this.spawnParticles(tnt.x - 0.5, tnt.y - 0.5, tnt.z - 0.5, 0xffaa33, 24, 9.5);
     this.spawnParticles(tnt.x - 0.5, tnt.y - 0.5, tnt.z - 0.5, 0x55585f, 18, 7.5);
@@ -2192,7 +2270,14 @@ export class VoxelEngine {
         const sy = this.world.findSurfaceY(sx + 0.5, sz + 0.5);
         const ground = this.world.getBlockInt(sx, sy - 1, sz);
         if (ground === BlockId.Grass) {
-          spawnMobInPool(this.mobPool, Math.random() < 0.5 ? 'pig' : 'sheep', sx + 0.5, sy + 0.05, sz + 0.5);
+          const passivePool: ReadonlyArray<'pig' | 'sheep' | 'cow' | 'chicken'> = [
+            'pig',
+            'sheep',
+            'cow',
+            'chicken',
+          ];
+          const kind = passivePool[Math.floor(Math.random() * passivePool.length)];
+          spawnMobInPool(this.mobPool, kind, sx + 0.5, sy + 0.05, sz + 0.5);
         }
       } else if (zombieCount < 5) {
         if (isNight) {
@@ -2694,6 +2779,15 @@ export class VoxelEngine {
     if (!removed) return false;
 
     this.audio.playBreak(def.soundGroup);
+    if (this.multiplayerActive) {
+      this.callbacks.onLocalSound?.({
+        kind: 'break',
+        group: def.soundGroup,
+        x: bx + 0.5,
+        y: by + 0.5,
+        z: bz + 0.5,
+      });
+    }
     this.spawnParticles(bx, by, bz, def.particleColor, 16, 4.6);
     this.swingProgress = 1.0;
 
@@ -2744,6 +2838,35 @@ export class VoxelEngine {
           );
         }
         cy++;
+      }
+    }
+
+    // Drop any delicate ground flora (sapling/flower/tall grass) sitting directly on the broken block
+    if (!isDoor && by + 1 < CHUNK_HEIGHT) {
+      const aboveId = this.world.getBlockInt(bx, by + 1, bz);
+      if (
+        aboveId === BlockId.OakSapling ||
+        aboveId === BlockId.BirchSapling ||
+        aboveId === BlockId.TallGrass ||
+        aboveId === BlockId.Poppy ||
+        aboveId === BlockId.Dandelion
+      ) {
+        const aboveDef = getBlockDef(aboveId);
+        this.world.setBlock(bx, by + 1, bz, BlockId.Air, true);
+        this.spawnParticles(bx, by + 1, bz, aboveDef.particleColor, 8, 3.2);
+        if (this.gameMode === 'survival') {
+          this.spawnDroppedItem(
+            aboveDef.dropId ?? aboveId,
+            1,
+            bx + 0.5,
+            by + 1.35,
+            bz + 0.5,
+            (Math.random() - 0.5) * 1.6,
+            2.4,
+            (Math.random() - 0.5) * 1.6,
+            0.26,
+          );
+        }
       }
     }
 
@@ -2860,6 +2983,15 @@ export class VoxelEngine {
             resolveDoorPlayerOverlap(this.world, bx, by, bz, this.player);
           }
           this.audio.playDoorCreak(doorRes.open);
+          if (this.multiplayerActive) {
+            this.callbacks.onLocalSound?.({
+              kind: 'door',
+              open: doorRes.open,
+              x: bx + 0.5,
+              y: by + 0.5,
+              z: bz + 0.5,
+            });
+          }
           this.recoilProgress = 1.0;
           this.prioritizeEditedChunkAt(bx, bz);
           this.invalidateRaycastCache();
@@ -2913,6 +3045,15 @@ export class VoxelEngine {
         const nextOn = !(this.world.leverStates.get(k) === true);
         this.world.leverStates.set(k, nextOn);
         this.audio.playLeverClick(nextOn);
+        if (this.multiplayerActive) {
+          this.callbacks.onLocalSound?.({
+            kind: 'lever',
+            turnedOn: nextOn,
+            x: bx + 0.5,
+            y: by + 0.5,
+            z: bz + 0.5,
+          });
+        }
         this.recoilProgress = 1.0;
         this.updateRedstoneNetwork();
         return true;
@@ -3051,6 +3192,18 @@ export class VoxelEngine {
         return false;
       }
       placedOk = this.world.setBlock(ax, ay, az, BlockId.SugarCane, true);
+    } else if (
+      activeItem.id === BlockId.OakSapling ||
+      activeItem.id === BlockId.BirchSapling ||
+      activeItem.id === BlockId.TallGrass ||
+      activeItem.id === BlockId.Poppy ||
+      activeItem.id === BlockId.Dandelion
+    ) {
+      if (!this.world.canPlaceGroundPlant(ax, ay, az)) {
+        this.callbacks.onToast('Must be planted on Grass or Dirt');
+        return false;
+      }
+      placedOk = this.world.setBlock(ax, ay, az, activeItem.id, true);
     } else {
       let torchAttach: TorchAttach | undefined;
       if (activeItem.id === BlockId.Torch) {
@@ -3095,6 +3248,15 @@ export class VoxelEngine {
     }
 
     this.audio.playPlace(def.soundGroup);
+    if (this.multiplayerActive) {
+      this.callbacks.onLocalSound?.({
+        kind: 'place',
+        group: def.soundGroup,
+        x: ax + 0.5,
+        y: ay + 0.5,
+        z: az + 0.5,
+      });
+    }
     this.recoilProgress = 1.0;
 
     if (this.gameMode === 'survival') {
@@ -3140,6 +3302,8 @@ export class VoxelEngine {
     this.leftMouseHeld = false;
     this.dragLooking = false;
     this.doubleTapSprinting = false;
+    this.sprintToggled = false;
+    this.touchSprintLatched = false;
     this.touchMoveX = 0;
     this.touchMoveZ = 0;
     this.touchJumpHeld = false;
@@ -3153,6 +3317,7 @@ export class VoxelEngine {
     this.playerInput.jumpJustPressed = false;
     this.playerInput.sneakHeld = false;
     this.playerInput.sprintHeld = false;
+    this.playerInput.autoJump = false;
     this.player.sprinting = false;
     this.player.sneaking = false;
     this.resetMining();
@@ -3162,6 +3327,11 @@ export class VoxelEngine {
   setTouchMove(x: number, z: number): void {
     this.touchMoveX = x;
     this.touchMoveZ = z;
+    if (z > 0.88) {
+      this.touchSprintLatched = true;
+    } else if (z <= 0.25) {
+      this.touchSprintLatched = false;
+    }
   }
 
   setTouchSneak(enabled: boolean): void {
@@ -3385,7 +3555,10 @@ export class VoxelEngine {
     const prevRenderDist = this.settings.renderDistance;
     const prevShadows = this.settings.shadowsEnabled;
     const prevQuality = this.settings.graphicsQuality;
-    this.settings = sanitizeSettings({ ...this.settings, ...partial });
+    this.settings = sanitizeSettings(
+      { ...this.settings, ...partial },
+      detectMobileTouchDevice() ? 6 : 12,
+    );
     this.audio.setVolume(this.settings.volume);
     this.audio.setMusicVolume(this.settings.musicVolume);
     this.audio.setMuted(this.settings.muted);
@@ -3398,7 +3571,7 @@ export class VoxelEngine {
     ) {
       this.renderer.shadowMap.enabled = shadowsActive;
       this.sunLight.castShadow = shadowsActive;
-      this.cloudsMesh.visible = this.settings.graphicsQuality === 'fancy';
+      this.cloudsMesh.visible = true;
       const nextAlphaTest = this.settings.graphicsQuality === 'fancy' ? 0.5 : 0;
       if (this.opaqueMat.alphaTest !== nextAlphaTest) {
         this.opaqueMat.alphaTest = nextAlphaTest;
@@ -3449,6 +3622,7 @@ export class VoxelEngine {
     }
 
     this.world = new VoxelWorld(normalizedSeed);
+    this.bindWorldDeltaEmitter();
     this.player = createInitialPlayerState(this.world);
     this.updateHeldItemVisual();
     this.rebuildInitialWorld();
@@ -3486,6 +3660,7 @@ export class VoxelEngine {
     }
 
     this.world = new VoxelWorld(normalizedSeed);
+    this.bindWorldDeltaEmitter();
     this.player = createInitialPlayerState(this.world);
     this.updateHeldItemVisual();
     const ok = await this.rebuildInitialWorldAsync(onProgress);
@@ -3500,6 +3675,7 @@ export class VoxelEngine {
     this.worldName = record.name;
     this.gameMode = record.gameMode;
     this.world = new VoxelWorld(record.seed);
+    this.bindWorldDeltaEmitter();
     this.world.importWorldDeltas(
       record.modifications,
       record.torchMeta,
@@ -3571,6 +3747,7 @@ export class VoxelEngine {
     }
 
     this.world = new VoxelWorld(record.seed);
+    this.bindWorldDeltaEmitter();
     this.world.importWorldDeltas(
       record.modifications,
       record.torchMeta,
@@ -3594,6 +3771,263 @@ export class VoxelEngine {
     this.callbacks.onInventoryChange([...this.inventory], this.activeSlot);
     this.hudDirty = true;
     return true;
+  }
+
+  private bindWorldDeltaEmitter(): void {
+    this.world.onDeltaEmit = (x, y, z, id, state, torchAttach) => {
+      if (!this.multiplayerActive) return;
+      const key = `${x},${y},${z}`;
+      const existingIdx = this.pendingNetEditIndex.get(key);
+      const edit: MpBlockEdit = { x, y, z, id, state, torchAttach };
+      if (existingIdx !== undefined) {
+        this.pendingNetEdits[existingIdx] = edit;
+      } else {
+        this.pendingNetEditIndex.set(key, this.pendingNetEdits.length);
+        this.pendingNetEdits.push(edit);
+      }
+    };
+  }
+
+  private flushPendingNetEdits(): void {
+    if (this.pendingNetEdits.length === 0) return;
+    const batch = this.pendingNetEdits.splice(0, this.pendingNetEdits.length);
+    this.pendingNetEditIndex.clear();
+    if (this.multiplayerActive) {
+      this.callbacks.onLocalBlockEdits?.(batch);
+    }
+  }
+
+  setMultiplayerActive(active: boolean): void {
+    this.multiplayerActive = active;
+    this.pendingNetEdits.length = 0;
+    this.pendingNetEditIndex.clear();
+    if (!active) {
+      this.remotePlayers.clear();
+    }
+  }
+
+  setChatOpen(open: boolean): void {
+    const wasOpen = this.chatOpen;
+    this.chatOpen = open;
+    if (open) {
+      this.resetAllInputs();
+      if (document.pointerLockElement === this.renderer.domElement) {
+        this.exitPointerLockSafely();
+      }
+    } else if (wasOpen && this.mode === 'playing' && this.openContainer === null) {
+      this.requestPointerLock();
+    }
+  }
+
+  async joinMultiplayerRoomAsync(
+    opts: {
+      roomId: string;
+      roomName: string;
+      seed: string;
+      gameMode: GameMode;
+      deltas: Array<[string, number, number?, string?]>;
+      peers: RemotePlayerSnapshot[];
+    },
+    onProgress?: (progress: number, label: string) => void,
+  ): Promise<boolean> {
+    this.setMultiplayerActive(true);
+    this.worldId = `mp-${opts.roomId}`;
+    this.worldName = opts.roomName;
+    this.gameMode = opts.gameMode;
+    this.inventory = createStarterInventory(opts.gameMode);
+    this.activeSlot = 0;
+    this.timeOfDay = 0.28;
+    this.stats = createInitialStats();
+    this.advancements = new Set<string>();
+
+    const mods: Array<[string, BlockId]> = [];
+    const torchMeta: Array<[string, TorchAttach]> = [];
+    const blockStates: Array<[string, number]> = [];
+    for (const entry of opts.deltas) {
+      const [key, id, state, torchAttach] = entry;
+      mods.push([key, id as BlockId]);
+      if (state !== undefined) {
+        blockStates.push([key, state]);
+      }
+      if (torchAttach) {
+        torchMeta.push([key, torchAttach as TorchAttach]);
+      }
+    }
+
+    this.world = new VoxelWorld(opts.seed.trim() || 'meadow-valley-42');
+    this.bindWorldDeltaEmitter();
+    this.world.suppressDeltaEmit = true;
+    try {
+      this.world.importWorldDeltas(mods, torchMeta, undefined, undefined, undefined, blockStates);
+    } finally {
+      this.world.suppressDeltaEmit = false;
+    }
+
+    this.player = createInitialPlayerState(this.world);
+    this.updateHeldItemVisual();
+    this.remotePlayers.clear();
+    for (const peer of opts.peers) {
+      this.remotePlayers.upsertPlayer(peer);
+    }
+
+    const ok = await this.rebuildInitialWorldAsync(onProgress);
+    if (!ok) return false;
+    this.callbacks.onInventoryChange([...this.inventory], this.activeSlot);
+    this.hudDirty = true;
+    return true;
+  }
+
+  upsertRemotePlayer(snap: RemotePlayerSnapshot): void {
+    this.remotePlayers.upsertPlayer(snap);
+  }
+
+  applyRemoteMoveTuple(
+    id: string,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    pitch: number,
+    isSneaking: boolean,
+    isSprinting: boolean,
+    heldBlockId: number,
+  ): void {
+    this.remotePlayers.applyMoveTuple(id, x, y, z, yaw, pitch, isSneaking, isSprinting, heldBlockId);
+  }
+
+  removeRemotePlayer(id: string): void {
+    this.remotePlayers.removePlayer(id);
+  }
+
+  clearRemotePlayers(): void {
+    this.remotePlayers.clear();
+  }
+
+  applyRemoteBlockEdits(edits: MpBlockEdit[]): void {
+    if (edits.length === 0) return;
+    this.world.suppressDeltaEmit = true;
+    let touchedTorch = false;
+    let touchedRedstone = false;
+    try {
+      for (const e of edits) {
+        const key = blockKey(e.x, e.y, e.z);
+        const prevId = this.world.getBlockInt(e.x, e.y, e.z);
+        if (e.state !== undefined) {
+          this.world.blockStates.set(key, e.state);
+        }
+        const attach = e.torchAttach as TorchAttach | undefined;
+        const targetId = e.id as BlockId;
+        this.world.setBlock(e.x, e.y, e.z, targetId, true, attach);
+        if (e.state !== undefined) {
+          this.world.setBlockState(e.x, e.y, e.z, e.state);
+        }
+        this.world.enqueueWaterAround(e.x, e.y, e.z);
+
+        if (targetId === BlockId.Air && prevId !== BlockId.Air) {
+          this.spawnParticles(e.x, e.y, e.z, getBlockDef(prevId).particleColor, 10, 4.0);
+        } else if (targetId !== BlockId.Air && targetId !== prevId) {
+          this.spawnParticles(e.x, e.y, e.z, getBlockDef(targetId).particleColor, 6, 3.0);
+        }
+
+        if (targetId === BlockId.Torch || prevId === BlockId.Torch) touchedTorch = true;
+        if (
+          targetId === BlockId.RedstoneDust ||
+          targetId === BlockId.Lever ||
+          targetId === BlockId.RedstoneLamp ||
+          targetId === BlockId.RedstoneLampLit ||
+          prevId === BlockId.RedstoneDust ||
+          prevId === BlockId.Lever
+        ) {
+          touchedRedstone = true;
+        }
+        this.prioritizeEditedChunkAt(e.x, e.z);
+      }
+      if (touchedRedstone) {
+        this.updateRedstoneNetwork();
+      }
+      if (touchedTorch) {
+        this.torchesDirty = true;
+        this.rebuildTorchInstances();
+      }
+      this.invalidateRaycastCache();
+      this.hudDirty = true;
+    } finally {
+      this.world.suppressDeltaEmit = false;
+    }
+  }
+
+  clearWorldModifications(): void {
+    const seed = this.world.seed;
+    this.world = new VoxelWorld(seed);
+    this.bindWorldDeltaEmitter();
+    this.rebuildInitialWorld();
+    this.invalidateRaycastCache();
+    this.hudDirty = true;
+  }
+
+  applyRemoteSound(sound: MpSoundPayload): void {
+    const dist = Math.hypot(sound.x - this.player.x, sound.y - this.player.y, sound.z - this.player.z);
+    if (dist > 44) return;
+    switch (sound.kind) {
+      case 'break':
+        this.audio.playBreak((sound.group as never) || 'stone');
+        break;
+      case 'place':
+        this.audio.playPlace((sound.group as never) || 'stone');
+        break;
+      case 'fuse':
+        this.audio.playFuse();
+        break;
+      case 'explosion':
+        this.audio.playExplosion();
+        break;
+      case 'door':
+        this.audio.playDoorCreak(Boolean(sound.open));
+        break;
+      case 'lever':
+        this.audio.playLeverClick(Boolean(sound.turnedOn));
+        break;
+      case 'hurt':
+        this.audio.playHurt();
+        break;
+      case 'shear':
+        this.audio.playShearSnip();
+        break;
+      case 'villager':
+        this.audio.playVillagerHrm();
+        break;
+    }
+  }
+
+  applyRemoteTntIgnite(x: number, y: number, z: number, fuse: number): void {
+    this.world.suppressDeltaEmit = true;
+    try {
+      this.igniteTntAt(x, y, z, fuse, false);
+    } finally {
+      this.world.suppressDeltaEmit = false;
+    }
+  }
+
+  teleportPlayer(x: number, y: number, z: number): void {
+    this.player.x = x;
+    this.player.y = y;
+    this.player.z = z;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.fallStartY = null;
+    this.invalidateRaycastCache();
+    this.applyPlayerCamera(0);
+    this.hudDirty = true;
+  }
+
+  setGameModeRuntime(nextMode: GameMode): void {
+    this.gameMode = nextMode;
+    if (nextMode === 'survival') {
+      this.player.flying = false;
+      this.player.health = Math.min(this.player.health, MAX_HEALTH);
+    }
+    this.hudDirty = true;
   }
 
   exportSaveRecord(): SavedWorldRecord {
@@ -3789,12 +4223,13 @@ export class VoxelEngine {
       this.updateTorchLights(this.titleOrbitTime);
       this.processChunkPipeline(centerX, centerZ);
     } else if (this.mode === 'playing') {
-      const uiBlocked = this.openContainer !== null;
+      const uiBlocked = this.openContainer !== null || this.chatOpen;
       const forwardHeld =
         !uiBlocked &&
         (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') || this.touchMoveZ > 0.25);
       if (!forwardHeld) {
         this.doubleTapSprinting = false;
+        this.sprintToggled = false;
       }
 
       // Mutate pre-allocated playerInput in-place (ZERO per-frame object allocation)
@@ -3808,6 +4243,7 @@ export class VoxelEngine {
         inp.jumpJustPressed = false;
         inp.sneakHeld = false;
         inp.sprintHeld = false;
+        inp.autoJump = false;
       } else {
         inp.forward = forwardHeld;
         inp.backward =
@@ -3824,7 +4260,9 @@ export class VoxelEngine {
           this.settings.sprintKey === 'r'
             ? this.keysHeld.has('KeyR')
             : this.keysHeld.has('ControlLeft') || this.keysHeld.has('ControlRight');
-        inp.sprintHeld = sprintKeyHeld || this.doubleTapSprinting || this.touchMoveZ > 0.92;
+        inp.sprintHeld =
+          sprintKeyHeld || this.sprintToggled || this.doubleTapSprinting || this.touchSprintLatched;
+        inp.autoJump = this.settings.autoJump;
       }
       this.jumpQueued = false;
 
@@ -3853,6 +4291,15 @@ export class VoxelEngine {
         this.gameMode,
         this.physicsEvents,
       );
+      if (
+        events.sprintCancelled ||
+        this.player.sneaking ||
+        (this.gameMode === 'survival' && this.player.hunger <= 6)
+      ) {
+        this.sprintToggled = false;
+        this.doubleTapSprinting = false;
+        this.touchSprintLatched = false;
+      }
       this.stats.playTimeSec += dt;
       this.stats.distanceWalked += events.movedDist;
       this.stats.distanceSprinted += events.sprintedDist;
@@ -3974,6 +4421,21 @@ export class VoxelEngine {
       this.updateSkyAndLighting(dt);
       this.updateClouds(elapsedSec);
       this.updateTorchLights(elapsedSec);
+      this.remotePlayers.step(dt, elapsedSec);
+
+      if (this.multiplayerActive) {
+        this.flushPendingNetEdits();
+        this.callbacks.onPlayerMoveSample?.(
+          this.player.x,
+          this.player.y,
+          this.player.z,
+          this.player.yaw,
+          this.player.pitch,
+          this.player.sneaking,
+          this.player.sprinting,
+          this.inventory[this.activeSlot]?.id ?? 0,
+        );
+      }
 
       if ((this.hudDirty && frameStart - this.lastHudPushMs > 50) || frameStart - this.lastHudPushMs > 180) {
         this.pushHudSnapshot(frameStart);
@@ -4128,7 +4590,8 @@ export class VoxelEngine {
       !e.metaKey &&
       !e.repeat &&
       this.mode === 'playing' &&
-      this.openContainer === null
+      this.openContainer === null &&
+      !this.chatOpen
     ) {
       const nextMuted = !this.settings.muted;
       this.updateSettings({ muted: nextMuted });
@@ -4137,6 +4600,10 @@ export class VoxelEngine {
     }
 
     if (this.mode === 'title') {
+      return;
+    }
+
+    if (this.chatOpen) {
       return;
     }
 
@@ -4182,10 +4649,25 @@ export class VoxelEngine {
     if (!this.keysHeld.has(e.code)) {
       this.keysHeld.add(e.code);
 
-      if (e.code === 'KeyW') {
+      const isSprintKey =
+        this.settings.sprintKey === 'r'
+          ? e.code === 'KeyR'
+          : e.code === 'ControlLeft' || e.code === 'ControlRight';
+
+      if (isSprintKey && !e.repeat) {
+        this.sprintToggled = !this.sprintToggled;
+        if (!this.sprintToggled) {
+          this.doubleTapSprinting = false;
+        }
+      } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.sprintToggled = false;
+        this.doubleTapSprinting = false;
+        this.touchSprintLatched = false;
+      } else if (e.code === 'KeyW') {
         const now = performance.now();
         if (now - this.lastWTap < 280) {
           this.doubleTapSprinting = true;
+          this.sprintToggled = true;
           this.lastWTap = 0;
         } else {
           this.lastWTap = now;
@@ -4203,8 +4685,9 @@ export class VoxelEngine {
         this.dropSelectedItem();
       } else if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey) {
         this.toggleFlying();
-      } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey) {
-        this.advanceTimeOfDay();
+      } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.repeat) {
+        e.preventDefault();
+        this.callbacks.onChatOpenRequest?.();
       } else if (e.code === 'KeyX' && !e.ctrlKey && !e.metaKey) {
         this.breakTargetedBlockImmediate();
       } else if (e.code === 'KeyB' && !e.ctrlKey && !e.metaKey) {
@@ -4222,6 +4705,7 @@ export class VoxelEngine {
     this.keysHeld.delete(e.code);
     if (e.code === 'KeyW') {
       this.doubleTapSprinting = false;
+      this.sprintToggled = false;
     }
   };
 
@@ -4400,6 +4884,7 @@ export class VoxelEngine {
     // Note: Do NOT dispose cached procedural atlas textures (reused by getCachedProceduralAtlas)
     this.opaqueMat.dispose();
     this.translucentMat.dispose();
+    this.cutoutMat.dispose();
     this.entityBlockMat.dispose();
     this.envTarget.dispose();
     this.crackMesh.geometry.dispose();
@@ -4426,6 +4911,7 @@ export class VoxelEngine {
     this.pressurePlateInstanced.geometry.dispose();
     (this.pressurePlateInstanced.material as THREE.Material).dispose();
     this.mobVisuals.dispose();
+    this.remotePlayers.dispose();
     this.defaultDropGeo.dispose();
     for (const geo of this.dropGeometries.values()) {
       geo.dispose();

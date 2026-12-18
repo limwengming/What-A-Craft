@@ -31,11 +31,23 @@ interface ArticulatedVillager {
   bodyMeshes: THREE.Mesh[];
 }
 
+interface ArticulatedChicken {
+  root: THREE.Group;
+  headPivot: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  wingL: THREE.Group;
+  wingR: THREE.Group;
+  bodyMeshes: THREE.Mesh[];
+}
+
 interface MobRig {
   root: THREE.Group;
   zombie: ArticulatedZombie;
   pig: ArticulatedQuadruped;
   sheep: ArticulatedQuadruped;
+  cow: ArticulatedQuadruped;
+  chicken: ArticulatedChicken;
   villager: ArticulatedVillager;
   wasHurt: boolean;
   lastKind: MobKind | null;
@@ -93,9 +105,18 @@ export class MobVisualPool {
     const eyeWhite = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.6 }));
     const eyePupil = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.6 }));
 
-    const sheepWool = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf2efe7, roughness: 0.96 }));
-    const sheepFace = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xdab89c, roughness: 0.9 }));
+    const sheepWool = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.96 }));
+    const sheepFace = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe3bfa4, roughness: 0.9 }));
     const sheepHoof = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x4b4642, roughness: 0.92 }));
+
+    const cowBrown = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x5c3c28, roughness: 0.92 }));
+    const cowWhite = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf3f0e8, roughness: 0.92 }));
+    const cowMuzzle = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc99c8e, roughness: 0.88 }));
+    const cowHorn = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xd9cfb8, roughness: 0.82 }));
+
+    const chickenWhite = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xfafaf6, roughness: 0.9 }));
+    const chickenBeak = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe8a828, roughness: 0.78 }));
+    const chickenWattle = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.82 }));
 
     const villagerSkin = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xbd8b67, roughness: 0.88 }));
     const villagerRobe = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x6b472b, roughness: 0.92 }));
@@ -111,23 +132,42 @@ export class MobVisualPool {
     const zFireGeo = this.trackGeo(new THREE.PlaneGeometry(0.92, 1.45));
     const zFireInnerGeo = this.trackGeo(new THREE.PlaneGeometry(0.62, 1.05));
 
-    // Shared Pig geometries
+    // Shared Pig geometries (authentic chunky Minecraft pig with protruding 3D snout & pixel eyes)
     const pBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.62, 0.5, 0.94));
-    const pHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.48, 0.46, 0.46));
-    const pSnoutGeo = this.trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.12));
+    const pHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.48, 0.46, 0.44));
+    const pSnoutGeo = this.trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.09));
     const pNostrilGeo = this.trackGeo(new THREE.BoxGeometry(0.05, 0.06, 0.03));
-    const pEarGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.14, 0.08));
+    const pEyeWhiteGeo = this.trackGeo(new THREE.BoxGeometry(0.11, 0.06, 0.03));
+    const pEyePupilGeo = this.trackGeo(new THREE.BoxGeometry(0.055, 0.06, 0.035));
     const pEyeGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.07, 0.04));
     const pLegGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 0.36, 0.18));
 
-    // Shared Sheep geometries
-    const sBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.74, 0.62, 0.98));
+    // Shared Sheep geometries (puffy wool helmet + square tan bare face, zero beard)
+    const sBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.76, 0.64, 1.0));
     const sShavedBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.58, 0.48, 0.84));
-    const sHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.42, 0.4, 0.48));
-    const sCrownGeo = this.trackGeo(new THREE.BoxGeometry(0.48, 0.22, 0.52));
-    const sEarGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.12, 0.08));
+    const sHeadWoolGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.44, 0.4));
+    const sFaceGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.36, 0.14));
     const sLegUpperGeo = this.trackGeo(new THREE.BoxGeometry(0.21, 0.24, 0.21));
     const sLegLowerGeo = this.trackGeo(new THREE.BoxGeometry(0.16, 0.24, 0.16));
+
+    // Shared Cow geometries
+    const cBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.72, 0.66, 1.08));
+    const cSpotSideGeo = this.trackGeo(new THREE.BoxGeometry(0.03, 0.3, 0.38));
+    const cSpotBackGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.03, 0.4));
+    const cHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.48, 0.46, 0.42));
+    const cMuzzleGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.16, 0.08));
+    const cHornGeo = this.trackGeo(new THREE.BoxGeometry(0.07, 0.14, 0.07));
+    const cLegGeo = this.trackGeo(new THREE.BoxGeometry(0.22, 0.54, 0.22));
+
+    // Shared Chicken geometries
+    const chBodyGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.34, 0.46));
+    const chHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.24, 0.26, 0.24));
+    const chBeakGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.12));
+    const chWattleGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.1, 0.06));
+    const chWingGeo = this.trackGeo(new THREE.BoxGeometry(0.06, 0.22, 0.34));
+    const chLegGeo = this.trackGeo(new THREE.BoxGeometry(0.06, 0.24, 0.06));
+    const chFootGeo = this.trackGeo(new THREE.BoxGeometry(0.1, 0.03, 0.12));
+    const chEyeGeo = this.trackGeo(new THREE.BoxGeometry(0.05, 0.05, 0.03));
 
     // Shared Villager geometries
     const vHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.44, 0.54, 0.44));
@@ -230,37 +270,36 @@ export class MobVisualPool {
       pRoot.add(pBody);
 
       const pHeadPivot = new THREE.Group();
-      pHeadPivot.position.set(0, 0.72, -0.46);
+      pHeadPivot.position.set(0, 0.72, -0.44);
       const pHead = makeMesh(pHeadGeo, pigPink, pMeshes);
-      pHead.position.set(0, 0, -0.18);
+      pHead.position.set(0, 0.02, -0.16);
       pHeadPivot.add(pHead);
 
       const pSnout = makeMesh(pSnoutGeo, pigSnout, pMeshes);
-      pSnout.position.set(0, -0.06, -0.45);
+      pSnout.position.set(0, -0.06, -0.42);
       pHeadPivot.add(pSnout);
 
       const pNosL = makeMesh(pNostrilGeo, pigDark, pMeshes);
-      pNosL.position.set(-0.06, -0.05, -0.51);
+      pNosL.position.set(-0.06, -0.05, -0.465);
       pHeadPivot.add(pNosL);
       const pNosR = makeMesh(pNostrilGeo, pigDark, pMeshes);
-      pNosR.position.set(0.06, -0.05, -0.51);
+      pNosR.position.set(0.06, -0.05, -0.465);
       pHeadPivot.add(pNosR);
 
-      const pEyeL = makeMesh(pEyeGeo, eyePupil, pMeshes);
-      pEyeL.position.set(-0.15, 0.06, -0.41);
-      pHeadPivot.add(pEyeL);
-      const pEyeR = makeMesh(pEyeGeo, eyePupil, pMeshes);
-      pEyeR.position.set(0.15, 0.06, -0.41);
-      pHeadPivot.add(pEyeR);
+      // Authentic sideways Minecraft pig eyes (white sclera + outer black pupil)
+      const pEyeWhiteL = makeMesh(pEyeWhiteGeo, eyeWhite, pMeshes);
+      pEyeWhiteL.position.set(-0.155, 0.07, -0.382);
+      pHeadPivot.add(pEyeWhiteL);
+      const pEyeWhiteR = makeMesh(pEyeWhiteGeo, eyeWhite, pMeshes);
+      pEyeWhiteR.position.set(0.155, 0.07, -0.382);
+      pHeadPivot.add(pEyeWhiteR);
 
-      const pEarL = makeMesh(pEarGeo, pigSnout, pMeshes);
-      pEarL.position.set(-0.22, 0.19, -0.12);
-      pEarL.rotation.z = 0.3;
-      pHeadPivot.add(pEarL);
-      const pEarR = makeMesh(pEarGeo, pigSnout, pMeshes);
-      pEarR.position.set(0.22, 0.19, -0.12);
-      pEarR.rotation.z = -0.3;
-      pHeadPivot.add(pEarR);
+      const pEyeL = makeMesh(pEyePupilGeo, eyePupil, pMeshes);
+      pEyeL.position.set(-0.185, 0.07, -0.387);
+      pHeadPivot.add(pEyeL);
+      const pEyeR = makeMesh(pEyePupilGeo, eyePupil, pMeshes);
+      pEyeR.position.set(0.185, 0.07, -0.387);
+      pHeadPivot.add(pEyeR);
 
       pRoot.add(pHeadPivot);
 
@@ -307,37 +346,31 @@ export class MobVisualPool {
       sRoot.add(sBody);
 
       const sHeadPivot = new THREE.Group();
-      sHeadPivot.position.set(0, 0.88, -0.48);
-      const sHead = makeMesh(sHeadGeo, sheepFace, sMeshes);
-      sHead.position.set(0, -0.02, -0.2);
-      sHeadPivot.add(sHead);
+      sHeadPivot.position.set(0, 0.88, -0.46);
+      // Full puffy white wool helmet enclosing the back & top of head
+      const sHeadWool = makeMesh(sHeadWoolGeo, sheepWool, sMeshes);
+      sHeadWool.position.set(0, 0.02, -0.13);
+      sWoolMeshes.push(sHeadWool);
+      sHeadPivot.add(sHeadWool);
 
-      const sCrown = makeMesh(sCrownGeo, sheepWool, sMeshes);
-      sCrown.position.set(0, 0.14, -0.16);
-      sWoolMeshes.push(sCrown);
-      sHeadPivot.add(sCrown);
+      // Square tan bare face poking out cleanly on -Z (no weird overhang or beard)
+      const sFace = makeMesh(sFaceGeo, sheepFace, sMeshes);
+      sFace.position.set(0, -0.01, -0.27);
+      sHeadPivot.add(sFace);
 
-      const sEyeL = makeMesh(pEyeGeo, eyeWhite, sMeshes);
-      sEyeL.position.set(-0.13, 0.02, -0.44);
+      const sEyeL = makeMesh(pEyeWhiteGeo, eyeWhite, sMeshes);
+      sEyeL.position.set(-0.115, 0.04, -0.343);
       sHeadPivot.add(sEyeL);
-      const sEyeR = makeMesh(pEyeGeo, eyeWhite, sMeshes);
-      sEyeR.position.set(0.13, 0.02, -0.44);
+      const sEyeR = makeMesh(pEyeWhiteGeo, eyeWhite, sMeshes);
+      sEyeR.position.set(0.115, 0.04, -0.343);
       sHeadPivot.add(sEyeR);
-      const sPupL = makeMesh(pNostrilGeo, eyePupil, sMeshes);
-      sPupL.position.set(-0.13, 0.02, -0.46);
+      const sPupL = makeMesh(pEyePupilGeo, eyePupil, sMeshes);
+      sPupL.position.set(-0.14, 0.04, -0.348);
       sHeadPivot.add(sPupL);
-      const sPupR = makeMesh(pNostrilGeo, eyePupil, sMeshes);
-      sPupR.position.set(0.13, 0.02, -0.46);
+      const sPupR = makeMesh(pEyePupilGeo, eyePupil, sMeshes);
+      sPupR.position.set(0.14, 0.04, -0.348);
       sHeadPivot.add(sPupR);
 
-      const sEarL = makeMesh(sEarGeo, sheepFace, sMeshes);
-      sEarL.position.set(-0.24, 0.06, -0.14);
-      sEarL.rotation.z = 0.25;
-      sHeadPivot.add(sEarL);
-      const sEarR = makeMesh(sEarGeo, sheepFace, sMeshes);
-      sEarR.position.set(0.24, 0.06, -0.14);
-      sEarR.rotation.z = -0.25;
-      sHeadPivot.add(sEarR);
       sRoot.add(sHeadPivot);
 
       const buildSheepLeg = (lx: number, lz: number): THREE.Group => {
@@ -362,6 +395,141 @@ export class MobVisualPool {
       sRoot.add(sLegFL, sLegFR, sLegBL, sLegBR);
       sRoot.visible = false;
       root.add(sRoot);
+
+      // ---------- 3B. COW RIG ----------
+      const cRoot = new THREE.Group();
+      const cMeshes: THREE.Mesh[] = [];
+
+      const cBody = makeMesh(cBodyGeo, cowBrown, cMeshes);
+      cBody.position.set(0, 0.87, 0);
+      cRoot.add(cBody);
+
+      const cSpotL = makeMesh(cSpotSideGeo, cowWhite, cMeshes);
+      cSpotL.position.set(-0.355, 0.9, -0.14);
+      cRoot.add(cSpotL);
+      const cSpotR = makeMesh(cSpotSideGeo, cowWhite, cMeshes);
+      cSpotR.position.set(0.355, 0.86, 0.22);
+      cRoot.add(cSpotR);
+      const cSpotBack = makeMesh(cSpotBackGeo, cowWhite, cMeshes);
+      cSpotBack.position.set(0.08, 1.195, -0.18);
+      cRoot.add(cSpotBack);
+
+      const cHeadPivot = new THREE.Group();
+      cHeadPivot.position.set(0, 0.98, -0.52);
+      const cHead = makeMesh(cHeadGeo, cowBrown, cMeshes);
+      cHead.position.set(0, 0.04, -0.18);
+      cHeadPivot.add(cHead);
+
+      const cMuzzle = makeMesh(cMuzzleGeo, cowMuzzle, cMeshes);
+      cMuzzle.position.set(0, -0.09, -0.4);
+      cHeadPivot.add(cMuzzle);
+
+      const cNosL = makeMesh(pNostrilGeo, cowBrown, cMeshes);
+      cNosL.position.set(-0.09, -0.08, -0.44);
+      cHeadPivot.add(cNosL);
+      const cNosR = makeMesh(pNostrilGeo, cowBrown, cMeshes);
+      cNosR.position.set(0.09, -0.08, -0.44);
+      cHeadPivot.add(cNosR);
+
+      const cHornL = makeMesh(cHornGeo, cowHorn, cMeshes);
+      cHornL.position.set(-0.24, 0.25, -0.14);
+      cHeadPivot.add(cHornL);
+      const cHornR = makeMesh(cHornGeo, cowHorn, cMeshes);
+      cHornR.position.set(0.24, 0.25, -0.14);
+      cHeadPivot.add(cHornR);
+
+      const cEyeWL = makeMesh(pEyeWhiteGeo, eyeWhite, cMeshes);
+      cEyeWL.position.set(-0.16, 0.1, -0.392);
+      cHeadPivot.add(cEyeWL);
+      const cEyeWR = makeMesh(pEyeWhiteGeo, eyeWhite, cMeshes);
+      cEyeWR.position.set(0.16, 0.1, -0.392);
+      cHeadPivot.add(cEyeWR);
+      const cPupL = makeMesh(pEyePupilGeo, eyePupil, cMeshes);
+      cPupL.position.set(-0.185, 0.1, -0.397);
+      cHeadPivot.add(cPupL);
+      const cPupR = makeMesh(pEyePupilGeo, eyePupil, cMeshes);
+      cPupR.position.set(0.185, 0.1, -0.397);
+      cHeadPivot.add(cPupR);
+
+      cRoot.add(cHeadPivot);
+
+      const buildCowLeg = (lx: number, lz: number): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(lx, 0.54, lz);
+        const legMesh = makeMesh(cLegGeo, cowBrown, cMeshes);
+        legMesh.position.set(0, -0.27, 0);
+        pivot.add(legMesh);
+        return pivot;
+      };
+
+      const cLegFL = buildCowLeg(-0.22, -0.36);
+      const cLegFR = buildCowLeg(0.22, -0.36);
+      const cLegBL = buildCowLeg(-0.22, 0.38);
+      const cLegBR = buildCowLeg(0.22, 0.38);
+
+      cRoot.add(cLegFL, cLegFR, cLegBL, cLegBR);
+      cRoot.visible = false;
+      root.add(cRoot);
+
+      // ---------- 3C. CHICKEN RIG ----------
+      const chRoot = new THREE.Group();
+      const chMeshes: THREE.Mesh[] = [];
+
+      const chBody = makeMesh(chBodyGeo, chickenWhite, chMeshes);
+      chBody.position.set(0, 0.41, 0);
+      chRoot.add(chBody);
+
+      const chHeadPivot = new THREE.Group();
+      chHeadPivot.position.set(0, 0.52, -0.18);
+      const chHead = makeMesh(chHeadGeo, chickenWhite, chMeshes);
+      chHead.position.set(0, 0.12, -0.06);
+      chHeadPivot.add(chHead);
+
+      const chBeak = makeMesh(chBeakGeo, chickenBeak, chMeshes);
+      chBeak.position.set(0, 0.1, -0.22);
+      chHeadPivot.add(chBeak);
+
+      const chWattle = makeMesh(chWattleGeo, chickenWattle, chMeshes);
+      chWattle.position.set(0, 0.02, -0.19);
+      chHeadPivot.add(chWattle);
+
+      const chEyeL = makeMesh(chEyeGeo, eyePupil, chMeshes);
+      chEyeL.position.set(-0.085, 0.15, -0.182);
+      chHeadPivot.add(chEyeL);
+      const chEyeR = makeMesh(chEyeGeo, eyePupil, chMeshes);
+      chEyeR.position.set(0.085, 0.15, -0.182);
+      chHeadPivot.add(chEyeR);
+      chRoot.add(chHeadPivot);
+
+      const chWingL = new THREE.Group();
+      chWingL.position.set(-0.18, 0.53, 0);
+      const chWingLMesh = makeMesh(chWingGeo, chickenWhite, chMeshes);
+      chWingLMesh.position.set(-0.03, -0.1, 0.02);
+      chWingL.add(chWingLMesh);
+
+      const chWingR = new THREE.Group();
+      chWingR.position.set(0.18, 0.53, 0);
+      const chWingRMesh = makeMesh(chWingGeo, chickenWhite, chMeshes);
+      chWingRMesh.position.set(0.03, -0.1, 0.02);
+      chWingR.add(chWingRMesh);
+      chRoot.add(chWingL, chWingR);
+
+      const buildChickenLeg = (lx: number): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(lx, 0.24, 0.02);
+        const legMesh = makeMesh(chLegGeo, chickenBeak, chMeshes);
+        legMesh.position.set(0, -0.12, 0);
+        const footMesh = makeMesh(chFootGeo, chickenBeak, chMeshes);
+        footMesh.position.set(0, -0.225, -0.03);
+        pivot.add(legMesh, footMesh);
+        return pivot;
+      };
+
+      const chLegL = buildChickenLeg(-0.09);
+      const chLegR = buildChickenLeg(0.09);
+      chRoot.add(chLegL, chLegR);
+      chRoot.visible = false;
+      root.add(chRoot);
 
       // ---------- 4. VILLAGER RIG ----------
       const vRoot = new THREE.Group();
@@ -451,6 +619,24 @@ export class MobVisualPool {
           bodyMeshes: sMeshes,
           woolMeshes: sWoolMeshes,
         },
+        cow: {
+          root: cRoot,
+          headPivot: cHeadPivot,
+          legFL: cLegFL,
+          legFR: cLegFR,
+          legBL: cLegBL,
+          legBR: cLegBR,
+          bodyMeshes: cMeshes,
+        },
+        chicken: {
+          root: chRoot,
+          headPivot: chHeadPivot,
+          legL: chLegL,
+          legR: chLegR,
+          wingL: chWingL,
+          wingR: chWingR,
+          bodyMeshes: chMeshes,
+        },
         villager: {
           root: vRoot,
           headPivot: vHeadPivot,
@@ -487,6 +673,8 @@ export class MobVisualPool {
     if (kind === 'zombie') return rig.zombie.bodyMeshes;
     if (kind === 'villager') return rig.villager.bodyMeshes;
     if (kind === 'pig') return rig.pig.bodyMeshes;
+    if (kind === 'cow') return rig.cow.bodyMeshes;
+    if (kind === 'chicken') return rig.chicken.bodyMeshes;
     return rig.sheep.bodyMeshes;
   }
 
@@ -514,6 +702,8 @@ export class MobVisualPool {
       const isVillager = mob.kind === 'villager';
       const isPig = mob.kind === 'pig';
       const isSheep = mob.kind === 'sheep';
+      const isCow = mob.kind === 'cow';
+      const isChicken = mob.kind === 'chicken';
 
       if (rig.lastKind !== mob.kind) {
         if (rig.wasHurt && rig.lastKind) {
@@ -524,6 +714,8 @@ export class MobVisualPool {
         rig.villager.root.visible = isVillager;
         rig.pig.root.visible = isPig;
         rig.sheep.root.visible = isSheep;
+        rig.cow.root.visible = isCow;
+        rig.chicken.root.visible = isChicken;
         rig.lastKind = mob.kind;
       }
 
@@ -560,8 +752,24 @@ export class MobVisualPool {
           this.applyHurtTint(v.bodyMeshes, isHurt);
           rig.wasHurt = isHurt;
         }
+      } else if (isChicken) {
+        const ch = rig.chicken;
+        ch.headPivot.rotation.y = mob.headYaw;
+        ch.headPivot.rotation.x = Math.sin(elapsedSec * 2.4 + i) * 0.08;
+        ch.legL.rotation.x = swing * 1.15;
+        ch.legR.rotation.x = -swing * 1.15;
+        const flapping = !mob.onGround || mob.fleeTimer > 0;
+        const flap = flapping
+          ? 0.52 + Math.sin(elapsedSec * 24 + i) * 0.46
+          : 0.06 + Math.abs(swing) * 0.2;
+        ch.wingL.rotation.z = flap;
+        ch.wingR.rotation.z = -flap;
+        if (isHurt !== rig.wasHurt) {
+          this.applyHurtTint(ch.bodyMeshes, isHurt);
+          rig.wasHurt = isHurt;
+        }
       } else {
-        const q = isPig ? rig.pig : rig.sheep;
+        const q = isPig ? rig.pig : isCow ? rig.cow : rig.sheep;
         q.headPivot.rotation.y = mob.headYaw;
         q.headPivot.rotation.x = Math.sin(elapsedSec * 1.6 + i) * 0.05;
         q.legFL.rotation.x = swing;

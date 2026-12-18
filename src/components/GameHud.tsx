@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Bug, Maximize2, Minimize2, Package, Pause, Sun, Volume2, VolumeX } from 'lucide-react';
+import { Award, Bug, Maximize2, MessageSquare, Minimize2, Package, Pause, Sun, Users, Volume2, VolumeX } from 'lucide-react';
 import {
   ADVANCEMENT_TIER_META,
   AdvancementTier,
@@ -23,6 +23,7 @@ interface GameHudProps {
   onSelectSlot: (index: number) => void;
   onOpenInventory: () => void;
   onOpenAdvancements: () => void;
+  onOpenChat?: () => void;
   onToggleDebug: () => void;
   onAdvanceTime: () => void;
   onToggleMute: () => void;
@@ -30,6 +31,10 @@ interface GameHudProps {
   onPause: () => void;
   onRequestLock: () => void;
   isTouchDevice?: boolean;
+  guiScale?: number;
+  isMultiplayer?: boolean;
+  pingMs?: number | null;
+  remotePlayerCount?: number;
 }
 
 const HeartIcon: React.FC<{ state: 'full' | 'half' | 'empty' }> = ({ state }) => (
@@ -99,6 +104,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSelectSlot,
   onOpenInventory,
   onOpenAdvancements,
+  onOpenChat,
   onToggleDebug,
   onAdvanceTime,
   onToggleMute,
@@ -106,6 +112,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   onPause,
   onRequestLock,
   isTouchDevice = false,
+  guiScale = 1,
+  isMultiplayer = false,
+  pingMs = null,
+  remotePlayerCount = 0,
 }) => {
   const activeItem = inventory[activeSlot];
   const activeBlockDef = activeItem ? getBlockDef(activeItem.id) : null;
@@ -163,15 +173,33 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Top Bar: unified responsive row so left/right never collide on mobile */}
+      {/* Top Bar: unified responsive row with edge-anchored guiScale so compact viewports stay spacious */}
       <div className="fixed top-2.5 inset-x-2.5 sm:top-3 sm:inset-x-3 flex items-start justify-between gap-2">
         {/* Left: compact world/state badge (hidden when F3 debug screen is open so F3 takes top-left cleanly) */}
-        <div className="min-w-0">
+        <div
+          className="min-w-0"
+          style={{
+            transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
+            transformOrigin: 'top left',
+          }}
+        >
           {!debugOpen ? (
             <div className="inline-flex flex-wrap items-center gap-2 bg-[#14171d]/82 border border-white/15 px-2.5 py-1 text-[11px] sm:text-xs text-stone-100">
               <span className="font-bold text-white truncate max-w-[120px] sm:max-w-[180px]">
                 {hud.worldName}
               </span>
+              {isMultiplayer && (
+                <>
+                  <span className="text-stone-400">|</span>
+                  <span className="inline-flex items-center gap-1 text-[#8ef29e] font-bold">
+                    <Users className="w-3 h-3" />
+                    <span>{remotePlayerCount + 1}/8</span>
+                    {pingMs !== null && (
+                      <span className="text-[10px] text-stone-300 tabular-nums">{pingMs}ms</span>
+                    )}
+                  </span>
+                </>
+              )}
               <span className="text-stone-400">|</span>
               <span className="tabular-nums text-stone-200">
                 {hud.x}, {hud.y}, {hud.z}
@@ -226,7 +254,13 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Right: compact icon controls + F3 Right Column directly underneath when debugOpen */}
-        <div className="flex flex-col items-end gap-1.5 shrink-0">
+        <div
+          className="flex flex-col items-end gap-1.5 shrink-0"
+          style={{
+            transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
+            transformOrigin: 'top right',
+          }}
+        >
           <div
             className="pointer-events-auto flex items-center gap-1 sm:gap-1.5"
             onMouseDown={(e) => e.stopPropagation()}
@@ -237,6 +271,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.stopPropagation();
             }}
           >
+            {!isTouchDevice && onOpenChat && (
+              <button
+                type="button"
+                onClick={onOpenChat}
+                title="Open Chat / Commands (T)"
+                data-testid="hud-btn-chat"
+                className="mc-btn px-2 py-1.5 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">T</span>
+              </button>
+            )}
             {!isTouchDevice && (
               <button
                 type="button"
@@ -274,7 +320,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               onClick={onAdvanceTime}
-              title="Cycle Time of Day (T)"
+              title="Cycle Time of Day"
               className="mc-btn px-2 py-1.5 text-[11px] font-bold flex items-center cursor-pointer"
             >
               <Sun className="w-3.5 h-3.5" />
@@ -385,7 +431,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Bottom HUD Cluster: Item label, Survival Hearts & Hunger, 9-slot Hotbar */}
-      <div className="fixed bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[98vw]">
+      <div
+        className="fixed bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[98vw]"
+        style={{
+          transform: guiScale !== 1 ? `translateX(-50%) scale(${guiScale})` : undefined,
+          transformOrigin: 'bottom center',
+        }}
+      >
         {!isTouchDevice && !hud.pointerLocked && !modalOpen && (
           <button
             type="button"

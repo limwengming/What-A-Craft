@@ -14,6 +14,7 @@ import {
   CRAFTING_RECIPES,
   createInitialFurnaceState,
   damageToolInSlot,
+  getFuelBurnTime,
   matchCraftingRecipe,
   quickCraftRecipe,
   SMELT_DURATION_SEC,
@@ -31,9 +32,15 @@ import {
   applySlotLeftClick,
   applySlotRightClick,
 } from './inventoryActions';
-import { computeChunkLightGrid, isDarkEnoughForHostileMob, sampleLightAt } from './lighting';
+import {
+  computeChunkLightGrid,
+  getBlockLightEmission,
+  isDarkEnoughForHostileMob,
+  sampleLightAt,
+} from './lighting';
 import {
   computeDpadInput,
+  computeGuiScale,
   detectMobileTouchDevice,
   isPortraitOrientation,
 } from './mobile';
@@ -41,18 +48,29 @@ import {
   attackMob,
   createMobPool,
   createMobStepEvents,
+  getMobDisplayName,
+  getMobDropItem,
   raycastMobs,
   shearSheep,
   spawnMobInPool,
   stepMobs,
 } from './mobs';
+import { validateWsUrl } from './multiplayerClient';
 import { SeededNoise } from './noise';
 import { MAX_REDSTONE_POWER, recomputeRedstoneNetwork } from './redstone';
 import {
   loadPersistedSettings,
+  sanitizePlayerName,
   sanitizeSettings,
   savePersistedSettings,
 } from './storage';
+import {
+  EMPTY_ROOM_GC_MS,
+  MAX_PLAYERS_PER_ROOM,
+  MAX_ROOMS,
+  MOVE_MIN_INTERVAL_MS,
+  MultiplayerRoomHub,
+} from '../../server/ws-core';
 import {
   blockKey,
   CHUNK_HEIGHT,
@@ -1403,4 +1421,377 @@ test('Bounded cellular Water Flow spreads, falls, drains, and audio helpers exis
   assert.equal(typeof audio.playChestClose, 'function');
   assert.equal(typeof audio.playLevelUp, 'function');
 });
+
+test('Cows and Chickens spawn, glide-fall, display names, and yield drops cleanly', () => {
+  const world = new VoxelWorld('cow-chicken-test');
+  world.ensureChunksAround(0, 0, 1);
+  for (let x = 0; x <= 10; x++) {
+    for (let z = 0; z <= 10; z++) {
+      world.setBlock(x, 38, z, BlockId.Grass);
+      for (let y = 39; y <= 55; y++) world.setBlock(x, y, z, BlockId.Air);
+    }
+  }
+
+  const pool = createMobPool();
+  const cow = spawnMobInPool(pool, 'cow', 3.5, 39.05, 3.5);
+  const chicken = spawnMobInPool(pool, 'chicken', 6.5, 50.0, 6.5);
+  const pig = spawnMobInPool(pool, 'pig', 8.5, 50.0, 8.5);
+  assert.ok(cow && chicken && pig);
+  assert.equal(getMobDisplayName('cow'), 'Cow');
+  assert.equal(getMobDisplayName('chicken'), 'Chicken');
+  assert.equal(getMobDropItem('cow').id, BlockId.RawPorkchop);
+  assert.equal(getMobDropItem('chicken').id, BlockId.Apple);
+
+  const player = createInitialPlayerState(world);
+  player.x = 20;
+  player.y = 39;
+  player.z = 20;
+
+  const mobEvents = createMobStepEvents();
+  // Step physics for 0.6s: Chicken glides slower than Pig!
+  for (let i = 0; i < 24; i++) {
+    stepMobs(pool, world, player, 0.35, 0.025, 'survival', mobEvents);
+  }
+  assert.ok(
+    chicken.vy >= -2.61 && chicken.y > pig.y,
+    `Chicken should glide down slowly (chicken.y=${chicken.y}, vy=${chicken.vy}, pig.y=${pig.y})`,
+  );
+});
+
+test('PE Auto-Jump climbs 1-block walls when walking forward and respects mobile renderDistance caps', () => {
+  const world = new VoxelWorld('autojump-test');
+  world.ensureChunksAround(0, 0, 1);
+  for (let x = 0; x <= 10; x++) {
+    for (let z = 0; z <= 6; z++) {
+      world.setBlock(x, 38, z, BlockId.Stone);
+      for (let y = 39; y <= 46; y++) world.setBlock(x, y, z, BlockId.Air);
+    }
+  }
+  // 1-block step at x=5 across corridor z=3
+  world.setBlock(5, 39, 3, BlockId.Cobblestone);
+
+  const p = createInitialPlayerState(world);
+  p.x = 3.2;
+  p.y = 39.001;
+  p.z = 3.5;
+  p.yaw = -Math.PI / 2; // facing +X
+  p.onGround = true;
+
+  let jumped = false;
+  for (let i = 0; i < 35; i++) {
+    const ev = stepPlayerPhysics(
+      p,
+      { ...IDLE_INPUT, forward: true, autoJump: true },
+      world,
+      0.025,
+      'survival',
+    );
+    if (ev.jumped) jumped = true;
+  }
+  assert.equal(jumped, true, 'Auto-Jump should trigger automatically against a 1-block obstacle');
+  assert.ok(p.x > 4.9 && p.y >= 39.9, `Player should step onto the 1-block ledge (x=${p.x}, y=${p.y})`);
+
+  // Mobile default settings enable autoJump and cap renderDistance <= 6
+  const emptyStorage = new Map<string, string>();
+  const mockStore: Storage = {
+    get length() { return emptyStorage.size; },
+    clear: () => emptyStorage.clear(),
+    key: (i: number) => Array.from(emptyStorage.keys())[i] ?? null,
+    removeItem: (k: string) => void emptyStorage.delete(k),
+    getItem: (k: string) => emptyStorage.get(k) ?? null,
+    setItem: (k: string, v: string) => void emptyStorage.set(k, v),
+  };
+  const mobileDefaults = loadPersistedSettings(mockStore, { isTouchDevice: true });
+  assert.equal(mobileDefaults.autoJump, true);
+  assert.equal(mobileDefaults.renderDistance, 4);
+  const clampedMobile = sanitizeSettings({ renderDistance: 12, autoJump: true }, 6);
+  assert.equal(clampedMobile.renderDistance, 6);
+  assert.equal(clampedMobile.autoJump, true);
+});
+
+test('Decorative blocks, Lantern lighting, recipes, fuels, and natural Meadow Flora work cleanly', () => {
+  assert.equal(getBlockLightEmission(BlockId.Lantern), 15);
+  assert.ok(getFuelBurnTime(BlockId.BirchPlanks) >= SMELT_DURATION_SEC * 2);
+  assert.ok(getFuelBurnTime(BlockId.SprucePlanks) >= SMELT_DURATION_SEC * 2);
+
+  // Crafting recipes: StoneBricks (2x2 Stone), BirchPlanks (OakLog+Sand), SprucePlanks (OakLog+Dirt), Lantern (8 Iron + Torch)
+  const stoneBrickMatch = matchCraftingRecipe(
+    [
+      createItemSlot(BlockId.Stone, 1), createItemSlot(BlockId.Stone, 1), null,
+      createItemSlot(BlockId.Stone, 1), createItemSlot(BlockId.Stone, 1), null,
+      null, null, null,
+    ],
+    3,
+  );
+  assert.equal(stoneBrickMatch?.output.id, BlockId.StoneBricks);
+  assert.equal(stoneBrickMatch?.output.count, 4);
+
+  const birchMatch = matchCraftingRecipe(
+    [createItemSlot(BlockId.OakLog, 1), createItemSlot(BlockId.Sand, 1), null, null],
+    2,
+  );
+  assert.equal(birchMatch?.output.id, BlockId.BirchPlanks);
+
+  const spruceMatch = matchCraftingRecipe(
+    [createItemSlot(BlockId.OakLog, 1), createItemSlot(BlockId.Dirt, 1), null, null],
+    2,
+  );
+  assert.equal(spruceMatch?.output.id, BlockId.SprucePlanks);
+
+  const lanternMatch = matchCraftingRecipe(
+    [
+      createItemSlot(BlockId.IronIngot, 1), createItemSlot(BlockId.IronIngot, 1), createItemSlot(BlockId.IronIngot, 1),
+      createItemSlot(BlockId.IronIngot, 1), createItemSlot(BlockId.Torch, 1), createItemSlot(BlockId.IronIngot, 1),
+      createItemSlot(BlockId.IronIngot, 1), createItemSlot(BlockId.IronIngot, 1), createItemSlot(BlockId.IronIngot, 1),
+    ],
+    3,
+  );
+  assert.equal(lanternMatch?.output.id, BlockId.Lantern);
+  assert.equal(lanternMatch?.output.count, 1);
+
+  // Ground plant validation and natural flora scatter
+  const world = new VoxelWorld('flora-world-42');
+  world.ensureChunksAround(0, 0, 2);
+  let foundFlora = false;
+  for (let x = -30; x <= 30 && !foundFlora; x++) {
+    for (let z = -30; z <= 30 && !foundFlora; z++) {
+      for (let y = 12; y < 56; y++) {
+        const b = world.getBlockInt(x, y, z);
+        if (b === BlockId.TallGrass || b === BlockId.Poppy || b === BlockId.Dandelion) {
+          foundFlora = true;
+          break;
+        }
+      }
+    }
+  }
+  assert.equal(foundFlora, true, 'Generated terrain should scatter Tall Grass / Poppy / Dandelion on Grass surfaces');
+
+  world.setBlock(4, 38, 4, BlockId.Grass);
+  world.setBlock(5, 38, 4, BlockId.Stone);
+  assert.equal(world.canPlaceGroundPlant(4, 39, 4), true);
+  assert.equal(world.canPlaceGroundPlant(5, 39, 4), false);
+});
+
+test('computeGuiScale, sanitizePlayerName, and validateWsUrl enforce clean responsive & multiplayer bounds', () => {
+  // Compact mobile landscape (640x360) scales proportionally down cleanly inside [0.56, 1.0]
+  assert.equal(computeGuiScale(640, 360, true), 0.75);
+  assert.equal(computeGuiScale(400, 220, true), 0.56);
+  // Desktop 1280x720 stays at 1.0, smaller desktop window clamps >= 0.72
+  assert.equal(computeGuiScale(1280, 720, false), 1);
+  assert.equal(computeGuiScale(500, 300, false), 0.72);
+
+  // Player name sanitization defaults to "Steve", strips control chars, trims & caps at 16 chars
+  assert.equal(sanitizePlayerName(''), 'Steve');
+  assert.equal(sanitizePlayerName('   '), 'Steve');
+  assert.equal(sanitizePlayerName('Herobrine\n\t1234567890'), 'Herobrine1234567');
+  assert.equal(sanitizePlayerName('  Alex   Builder  '), 'Alex Builder');
+
+  // WebSocket URL validation permits only ws:// and wss://
+  assert.equal(validateWsUrl('wss://ironclad6666.duckdns.org/ws'), 'wss://ironclad6666.duckdns.org/ws');
+  assert.equal(validateWsUrl('ws://localhost:8080/ws'), 'ws://localhost:8080/ws');
+  assert.equal(validateWsUrl('https://ironclad6666.duckdns.org/ws'), null);
+  assert.equal(validateWsUrl('not a url'), null);
+});
+
+test('Toggle-Sprint cancels on tall horizontal wall halt/sneak/starve, yet preserves sprint across 1-block Auto-Jump', () => {
+  const world = new VoxelWorld('toggle-sprint-physics');
+  world.ensureChunksAround(0, 0, 1);
+
+  for (let x = 0; x <= 14; x++) {
+    for (let z = 2; z <= 6; z++) {
+      world.setBlock(x, 38, z, BlockId.Stone);
+      for (let y = 39; y <= 45; y++) world.setBlock(x, y, z, BlockId.Air);
+    }
+  }
+
+  // 1. 1-block ledge at x=5 across z=4 with Auto-Jump enabled: sprint continues cleanly over step
+  world.setBlock(5, 39, 4, BlockId.Cobblestone);
+  const runner = createInitialPlayerState(world);
+  runner.x = 3.5;
+  runner.y = 39.001;
+  runner.z = 4.5;
+  runner.yaw = -Math.PI / 2; // facing +X
+  runner.onGround = true;
+
+  let cancelledDuringStep = false;
+  for (let i = 0; i < 30; i++) {
+    const ev = stepPlayerPhysics(
+      runner,
+      { ...IDLE_INPUT, forward: true, sprintHeld: true, autoJump: true },
+      world,
+      0.025,
+      'survival',
+    );
+    if (ev.sprintCancelled) cancelledDuringStep = true;
+  }
+  assert.equal(cancelledDuringStep, false, 'Auto-Jump over 1-block step must preserve sprint without wall-cancelling');
+  assert.equal(runner.sprinting, true);
+
+  // 2. Tall solid wall (2 blocks high) stops horizontal momentum and emits sprintCancelled
+  world.setBlock(9, 39, 4, BlockId.Cobblestone);
+  world.setBlock(9, 40, 4, BlockId.Cobblestone);
+  runner.x = 7.8;
+  runner.y = 39.001;
+  runner.z = 4.5;
+  let wallCancelled = false;
+  for (let i = 0; i < 20; i++) {
+    const ev = stepPlayerPhysics(
+      runner,
+      { ...IDLE_INPUT, forward: true, sprintHeld: !wallCancelled, autoJump: true },
+      world,
+      0.025,
+      'survival',
+    );
+    if (ev.sprintCancelled) {
+      wallCancelled = true;
+      break;
+    }
+  }
+  assert.equal(wallCancelled, true, 'Hitting a solid vertical wall must emit sprintCancelled');
+
+  // 3. Engaging Sneak while actively sprinting emits sprintCancelled
+  runner.x = 2.5;
+  stepPlayerPhysics(
+    runner,
+    { ...IDLE_INPUT, forward: true, sprintHeld: true },
+    world,
+    0.025,
+    'survival',
+  );
+  assert.equal(runner.sprinting, true);
+  const sneakCancel = stepPlayerPhysics(
+    runner,
+    { ...IDLE_INPUT, forward: true, sprintHeld: true, sneakHeld: true },
+    world,
+    0.025,
+    'survival',
+  );
+  assert.equal(sneakCancel.sprintCancelled, true);
+  assert.equal(runner.sprinting, false);
+});
+
+test('MultiplayerRoomHub enforces Admin Secret, 3-room/8-player caps, 30s empty GC, delta sync, 20Hz throttle & admin commands', () => {
+  let fakeNow = 1_000_000;
+  const hub = new MultiplayerRoomHub({ nowFn: () => fakeNow });
+
+  const makePeer = (id: string) => {
+    const inbox: Array<Record<string, unknown>> = [];
+    const peer = {
+      id,
+      inbox,
+      send: (payload: string) => {
+        inbox.push(JSON.parse(payload));
+      },
+      lastOf: (type: string) => [...inbox].reverse().find((m) => m.type === type),
+    };
+    hub.registerPeer(peer);
+    return peer;
+  };
+
+  const adminPeer = makePeer('peer-admin');
+  const guestPeer = makePeer('peer-guest');
+
+  // 1. Before admin passkey is configured/claimed, creating a room is blocked
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'create_room', name: 'Blocked', adminSecret: 'secret123' }));
+  assert.equal(adminPeer.lastOf('error')?.code, 'ADMIN_NOT_CONFIGURED');
+
+  // 2. Claim first-run Admin Passkey -> subsequent claim attempts rejected
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'claim_admin', secret: 'topsecret1' }));
+  assert.equal(adminPeer.lastOf('admin_claimed')?.ok, true);
+  hub.handleMessage(guestPeer.id, JSON.stringify({ type: 'claim_admin', secret: 'hijack999' }));
+  assert.equal(guestPeer.lastOf('admin_claimed')?.ok, false);
+
+  // 3. Wrong secret denied; right secret creates rooms up to MAX_ROOMS (3)
+  hub.handleMessage(guestPeer.id, JSON.stringify({ type: 'create_room', name: 'Hack', adminSecret: 'wrong' }));
+  assert.equal(guestPeer.lastOf('error')?.code, 'UNAUTHORIZED');
+
+  const createdIds: string[] = [];
+  for (let i = 0; i < MAX_ROOMS; i++) {
+    hub.handleMessage(
+      adminPeer.id,
+      JSON.stringify({ type: 'create_room', name: `World ${i + 1}`, seed: `seed-${i}`, gameMode: 'survival', adminSecret: 'topsecret1' }),
+    );
+    const created = adminPeer.lastOf('room_created') as { room: { id: string } };
+    createdIds.push(created.room.id);
+  }
+  assert.equal(hub.rooms.size, MAX_ROOMS);
+
+  // 4th room fails with MAX_ROOMS_REACHED
+  hub.handleMessage(
+    adminPeer.id,
+    JSON.stringify({ type: 'create_room', name: 'TooMany', adminSecret: 'topsecret1' }),
+  );
+  assert.equal(adminPeer.lastOf('error')?.code, 'MAX_ROOMS_REACHED');
+
+  // 4. Empty room GC after EMPTY_ROOM_GC_MS (30s) frees room slots cleanly
+  fakeNow += EMPTY_ROOM_GC_MS + 100;
+  assert.equal(hub.cleanupExpiredRooms(), MAX_ROOMS);
+  assert.equal(hub.rooms.size, 0);
+
+  // Create fresh room for multiplayer gameplay checks
+  hub.handleMessage(
+    adminPeer.id,
+    JSON.stringify({ type: 'create_room', name: 'Alpha SMP', seed: 'smp-42', gameMode: 'survival', adminSecret: 'topsecret1' }),
+  );
+  const roomId = ((adminPeer.lastOf('room_created') as { room: { id: string } }).room).id;
+
+  // Join admin (verifies server-side isAdmin) and guest (spoofed isAdmin ignored without valid secret)
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'join_room', roomId, playerName: 'HostAdmin', adminSecret: 'topsecret1' }));
+  hub.handleMessage(guestPeer.id, JSON.stringify({ type: 'join_room', roomId, playerName: 'GuestOne', isAdmin: true, adminSecret: 'nope' }));
+  assert.equal(adminPeer.lastOf('joined')?.isAdmin, true);
+  assert.equal(guestPeer.lastOf('joined')?.isAdmin, false);
+
+  // 5. Block delta sync persisted & sent to late joiner
+  hub.handleMessage(
+    adminPeer.id,
+    JSON.stringify({ type: 'block_set', edits: [{ x: 10, y: 40, z: -5, id: BlockId.Cobblestone, state: 0 }] }),
+  );
+  assert.ok(guestPeer.lastOf('block_set'), 'Live peer receives block_set broadcast');
+
+  // 6. 20Hz move throttle drops sub-45ms spam and relays valid tuples
+  fakeNow += MOVE_MIN_INTERVAL_MS + 5;
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'move', x: 1, y: 35, z: 2, yaw: 0.5, pitch: -0.1, isSneaking: false, isSprinting: true, heldBlockId: 4 }));
+  const countAfterFirst = guestPeer.inbox.filter((m) => m.type === 'move').length;
+  assert.equal(countAfterFirst, 1);
+  fakeNow += 10; // too soon (<45ms)
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'move', x: 2, y: 35, z: 2, yaw: 0.5, pitch: -0.1, isSneaking: false, isSprinting: true, heldBlockId: 4 }));
+  assert.equal(guestPeer.inbox.filter((m) => m.type === 'move').length, 1);
+
+  // 7. Late joiner receives sparse deltas; 9th player rejected by MAX_PLAYERS_PER_ROOM = 8
+  const extraPeers: ReturnType<typeof makePeer>[] = [];
+  for (let i = 2; i < MAX_PLAYERS_PER_ROOM; i++) {
+    const p = makePeer(`peer-${i}`);
+    extraPeers.push(p);
+    hub.handleMessage(p.id, JSON.stringify({ type: 'join_room', roomId, playerName: `Player${i}` }));
+  }
+  const latePeer = extraPeers[0];
+  const joinedPayload = latePeer.lastOf('joined') as { deltas: Array<[string, number, number?]> };
+  assert.equal(joinedPayload.deltas.length, 1);
+  assert.equal(joinedPayload.deltas[0][0], '10,40,-5');
+  assert.equal(joinedPayload.deltas[0][1], BlockId.Cobblestone);
+
+  const ninthPeer = makePeer('peer-overflow');
+  hub.handleMessage(ninthPeer.id, JSON.stringify({ type: 'join_room', roomId, playerName: 'Overflow' }));
+  assert.equal(ninthPeer.lastOf('error')?.code, 'ROOM_FULL');
+
+  // 8. Admin commands: non-admin denied, admin /tp, /gamemode, /kick, /clear succeed
+  hub.handleMessage(guestPeer.id, JSON.stringify({ type: 'chat', text: '/kick HostAdmin' }));
+  assert.ok(String(guestPeer.lastOf('chat')?.text).includes('Permission denied'));
+
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'chat', text: '/tp GuestOne' }));
+  assert.equal(adminPeer.lastOf('teleported')?.targetName, 'GuestOne');
+
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'chat', text: '/gamemode creative GuestOne' }));
+  assert.equal(guestPeer.lastOf('gamemode_changed')?.gameMode, 'creative');
+
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'chat', text: '/kick GuestOne' }));
+  assert.ok(guestPeer.lastOf('kicked'));
+  assert.equal(hub.rooms.get(roomId)?.players.has(guestPeer.id), false);
+
+  hub.handleMessage(adminPeer.id, JSON.stringify({ type: 'chat', text: '/clear' }));
+  assert.equal(hub.rooms.get(roomId)?.blockDeltas.size, 0);
+  assert.ok(adminPeer.lastOf('world_cleared'));
+});
+
+
 

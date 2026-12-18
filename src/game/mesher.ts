@@ -32,6 +32,7 @@ export interface RedstonePropPlacement {
 export interface ChunkMeshResult {
   opaque: THREE.BufferGeometry | null;
   translucent: THREE.BufferGeometry | null;
+  cutout?: THREE.BufferGeometry | null;
   torches: TorchPlacement[];
   redstoneProps: RedstonePropPlacement[];
 }
@@ -43,8 +44,8 @@ const PAD_XZ = CHUNK_SIZE + 2; // 18 (1-voxel border on -X, +X, -Z, +Z)
 const PAD_Y = CHUNK_HEIGHT + 2; // 66 (1-voxel border on -Y, +Y)
 const _padBlocks = new Uint8Array(PAD_XZ * PAD_Y * PAD_XZ);
 
-// Packed lookup tables indexed by BlockId (0..95) to avoid object dereferences in hot loops
-const MAX_BLOCK_ID = 96;
+// Packed lookup tables indexed by BlockId (0..127) to avoid object dereferences in hot loops
+const MAX_BLOCK_ID = 128;
 const _blkSolid = new Uint8Array(MAX_BLOCK_ID);
 const _blkTransparent = new Uint8Array(MAX_BLOCK_ID);
 const _blkOpaqueOccluder = new Uint8Array(MAX_BLOCK_ID);
@@ -68,12 +69,12 @@ for (let id = 0; id < MAX_BLOCK_ID; id++) {
   _blkTileFront[id] = def.tiles.front ?? def.tiles.side;
 }
 
-// Pre-computed tile UV origin & size cache (tiles 0..63) to eliminate array allocation per quad
-const _tileU = new Float32Array(64);
-const _tileV = new Float32Array(64);
-const _tileW = new Float32Array(64);
-const _tileH = new Float32Array(64);
-for (let t = 0; t < 64; t++) {
+// Pre-computed tile UV origin & size cache (tiles 0..127) to eliminate array allocation per quad
+const _tileU = new Float32Array(128);
+const _tileV = new Float32Array(128);
+const _tileW = new Float32Array(128);
+const _tileH = new Float32Array(128);
+for (let t = 0; t < 128; t++) {
   const [tu, tv, tw, th] = tileAtlasOriginAndSize(t);
   _tileU[t] = tu;
   _tileV[t] = tv;
@@ -166,6 +167,7 @@ class TypedGeomBuilder {
 
 const _opaqueBuilder = new TypedGeomBuilder();
 const _translucentBuilder = new TypedGeomBuilder();
+const _cutoutBuilder = new TypedGeomBuilder();
 
 interface SweepSpec {
   axis: 0 | 1 | 2;
@@ -347,11 +349,12 @@ function cornerAoFromPad(
 export function buildChunkGeometry(world: VoxelWorld, cx: number, cz: number): ChunkMeshResult {
   _opaqueBuilder.reset();
   _translucentBuilder.reset();
+  _cutoutBuilder.reset();
   const torches: TorchPlacement[] = [];
   const redstoneProps: RedstonePropPlacement[] = [];
 
   if (!fillPaddedChunk(world, cx, cz, torches, redstoneProps)) {
-    return { opaque: null, translucent: null, torches, redstoneProps };
+    return { opaque: null, translucent: null, cutout: null, torches, redstoneProps };
   }
 
   const lightGrid = computeChunkLightGrid(world, cx, cz);
@@ -548,6 +551,7 @@ export function buildChunkGeometry(world: VoxelWorld, cx: number, cz: number): C
   return {
     opaque: _opaqueBuilder.finalize(),
     translucent: _translucentBuilder.finalize(),
+    cutout: _cutoutBuilder.finalize(),
     torches,
     redstoneProps,
   };
@@ -1152,9 +1156,34 @@ function emitCustomArchitecturalBlocks(
             skyNorm, blkNorm, false,
           );
         } else if (id === BlockId.Cobweb) {
-          emitCrossedQuads(_translucentBuilder, lx, y, lz, 0.04, ATLAS_TILES.COBWEB, skyNorm, blkNorm);
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.04, ATLAS_TILES.COBWEB, skyNorm, blkNorm);
         } else if (id === BlockId.SugarCane) {
-          emitCrossedQuads(_translucentBuilder, lx, y, lz, 0.14, ATLAS_TILES.SUGAR_CANE, skyNorm, blkNorm);
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.14, ATLAS_TILES.SUGAR_CANE, skyNorm, blkNorm);
+        } else if (id === BlockId.OakSapling) {
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.16, ATLAS_TILES.OAK_SAPLING, skyNorm, blkNorm);
+        } else if (id === BlockId.BirchSapling) {
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.16, ATLAS_TILES.BIRCH_SAPLING, skyNorm, blkNorm);
+        } else if (id === BlockId.TallGrass) {
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.12, ATLAS_TILES.TALL_GRASS, skyNorm, blkNorm);
+        } else if (id === BlockId.Poppy) {
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.22, ATLAS_TILES.POPPY, skyNorm, blkNorm);
+        } else if (id === BlockId.Dandelion) {
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.22, ATLAS_TILES.DANDELION, skyNorm, blkNorm);
+        } else if (id === BlockId.Lantern) {
+          const ironT = ATLAS_TILES.LANTERN_TOP;
+          const cageT = ATLAS_TILES.LANTERN;
+          // Base wrought-iron rim
+          emitCustomBox(_opaqueBuilder, lx + 0.3125, y, lz + 0.3125, lx + 0.6875, y + 0.08, lz + 0.6875, ironT, ironT, ironT, skyNorm, Math.max(blkNorm, 0.95));
+          // Glowing amber lantern body
+          emitOrientedBox(
+            _opaqueBuilder,
+            lx + 0.3125, y + 0.08, lz + 0.3125, lx + 0.6875, y + 0.50, lz + 0.6875,
+            ironT, ironT, cageT, cageT, cageT, cageT,
+            skyNorm, 1.0, false,
+          );
+          // Upper cap & hanging chain ring
+          emitCustomBox(_opaqueBuilder, lx + 0.35, y + 0.50, lz + 0.35, lx + 0.65, y + 0.60, lz + 0.65, ironT, ironT, ironT, skyNorm, Math.max(blkNorm, 0.85));
+          emitCustomBox(_opaqueBuilder, lx + 0.4375, y + 0.60, lz + 0.4375, lx + 0.5625, y + 0.72, lz + 0.5625, ironT, ironT, ironT, skyNorm, blkNorm);
         } else if (id === BlockId.OakStairs || id === BlockId.StoneStairs) {
           const tile = id === BlockId.OakStairs ? ATLAS_TILES.OAK_PLANKS : ATLAS_TILES.COBBLESTONE;
           const shape = computeStairShape(world, wx, y, wz);

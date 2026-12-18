@@ -86,6 +86,20 @@ export function computeDpadInput(
 }
 
 /**
+ * Computes responsive Minecraft-style GUI auto-scale factor based on viewport dimensions
+ * (~854x480 baseline). Clamps compact screens cleanly without obscuring center gameplay.
+ */
+export function computeGuiScale(width: number, height: number, isTouch = false): number {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return 1;
+  }
+  const raw = Math.min(width / 854, height / 480);
+  const minScale = isTouch ? 0.56 : 0.72;
+  const maxScale = 1.0;
+  return Math.round(Math.max(minScale, Math.min(maxScale, raw)) * 100) / 100;
+}
+
+/**
  * Fires subtle tactile vibration feedback on supported mobile browsers.
  */
 export function triggerHaptic(durationMs = 14): void {

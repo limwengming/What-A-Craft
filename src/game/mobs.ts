@@ -2,7 +2,7 @@ import { BlockId, GameMode } from './blocks';
 import { applyPlayerDamage, PlayerState } from './physics';
 import { CHUNK_HEIGHT, VoxelWorld } from './world';
 
-export type MobKind = 'zombie' | 'pig' | 'sheep' | 'villager';
+export type MobKind = 'zombie' | 'pig' | 'sheep' | 'villager' | 'cow' | 'chicken';
 
 export interface MobEntity {
   active: boolean;
@@ -126,14 +126,30 @@ export function spawnMobInPool(
       m.vz = 0;
       m.yaw = Math.random() * Math.PI * 2;
       m.headYaw = 0;
-      m.halfWidth = kind === 'zombie' || kind === 'villager' ? 0.3 : 0.42;
+      m.halfWidth =
+        kind === 'zombie' || kind === 'villager'
+          ? 0.3
+          : kind === 'cow'
+            ? 0.44
+            : kind === 'chicken'
+              ? 0.24
+              : 0.42;
       m.height =
         kind === 'zombie' || kind === 'villager'
           ? 1.85
-          : kind === 'sheep'
-            ? 1.15
-            : 0.92;
-      m.maxHp = kind === 'zombie' || kind === 'villager' ? 20 : 10;
+          : kind === 'cow'
+            ? 1.32
+            : kind === 'sheep'
+              ? 1.15
+              : kind === 'chicken'
+                ? 0.72
+                : 0.92;
+      m.maxHp =
+        kind === 'zombie' || kind === 'villager'
+          ? 20
+          : kind === 'chicken'
+            ? 4
+            : 10;
       m.hp = m.maxHp;
       m.hurtFlash = 0;
       m.onFire = false;
@@ -157,11 +173,14 @@ export function getMobDisplayName(kind: MobKind): string {
   if (kind === 'zombie') return 'Zombie';
   if (kind === 'villager') return 'Villager';
   if (kind === 'pig') return 'Pig';
+  if (kind === 'cow') return 'Cow';
+  if (kind === 'chicken') return 'Chicken';
   return 'Sheep';
 }
 
 export function getMobDropItem(kind: MobKind, sheared = false): { id: BlockId; count: number } {
-  if (kind === 'pig') return { id: BlockId.RawPorkchop, count: 2 };
+  if (kind === 'pig' || kind === 'cow') return { id: BlockId.RawPorkchop, count: 2 };
+  if (kind === 'chicken') return { id: BlockId.Apple, count: 1 };
   if (kind === 'sheep') return { id: BlockId.Wool, count: sheared ? 0 : 1 };
   if (kind === 'villager') return { id: BlockId.Apple, count: 1 };
   return { id: BlockId.Coal, count: 1 };
@@ -551,9 +570,11 @@ export function stepMobs(
     m.vx += (desiredVx - m.vx) * blend;
     m.vz += (desiredVz - m.vz) * blend;
 
-    // Gravity
+    // Gravity (chickens flap and slow-glide safely while falling)
     if (inWater) {
       m.vy = Math.min(2.2, m.vy + 14 * dt);
+    } else if (m.kind === 'chicken' && m.vy < 0) {
+      m.vy = Math.max(-2.6, m.vy - 24 * dt);
     } else {
       m.vy = Math.max(-24, m.vy - 24 * dt);
     }

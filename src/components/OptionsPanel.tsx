@@ -1,4 +1,5 @@
 import React from 'react';
+import { detectMobileTouchDevice } from '../game/mobile';
 import { EngineSettings } from '../game/VoxelEngine';
 
 interface OptionsPanelProps {
@@ -35,22 +36,27 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
       ? 'Fast (3x)'
       : 'Normal (1x)';
 
+  const isMobile = detectMobileTouchDevice();
+  const maxRenderDistance = isMobile ? 6 : 12;
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Render Distance (2 - 12 chunks) */}
+        {/* Render Distance (2 - 12 desktop, 2 - 6 mobile) */}
         <div className="bg-black/35 border border-white/10 p-3">
           <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
             <span>Render Distance</span>
-            <span className="tabular-nums text-[#ffff88]">{settings.renderDistance} Chunks</span>
+            <span className="tabular-nums text-[#ffff88]">
+              {Math.min(maxRenderDistance, settings.renderDistance)} Chunks
+            </span>
           </div>
           <input
             type="range"
             data-testid="opt-render-distance"
             min={2}
-            max={12}
+            max={maxRenderDistance}
             step={1}
-            value={settings.renderDistance}
+            value={Math.min(maxRenderDistance, settings.renderDistance)}
             onChange={(e) => onUpdateSettings({ renderDistance: Number(e.target.value) })}
             className="w-full accent-[#5ab841] cursor-pointer"
           />
@@ -198,13 +204,26 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
 
         <button
           type="button"
+          data-testid="opt-auto-jump"
+          onMouseEnter={onUiHover}
+          onClick={() => {
+            onUiClick();
+            onUpdateSettings({ autoJump: !settings.autoJump });
+          }}
+          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+        >
+          Auto-Jump (PE): {settings.autoJump ? 'On' : 'Off'}
+        </button>
+
+        <button
+          type="button"
           data-testid="btn-fullscreen"
           onMouseEnter={onUiHover}
           onClick={() => {
             onUiClick();
             onToggleFullscreen();
           }}
-          className="mc-btn sm:col-span-2 py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Fullscreen & Key Lock (F11): {isFullscreen ? 'On' : 'Off'}
         </button>

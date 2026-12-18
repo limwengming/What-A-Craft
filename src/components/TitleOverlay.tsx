@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Shield, Users, Wifi } from 'lucide-react';
 import { GameMode } from '../game/blocks';
-import { WorldListItem } from '../game/storage';
+import { MpRoomInfo, validateWsUrl } from '../game/multiplayerClient';
+import { sanitizePlayerName, WorldListItem } from '../game/storage';
 import { EngineSettings } from '../game/VoxelEngine';
 import { OptionsPanel } from './OptionsPanel';
 
-type TitleSubView = 'main' | 'singleplayer' | 'create' | 'options' | 'quit';
+type TitleSubView = 'main' | 'singleplayer' | 'create' | 'multiplayer' | 'mp_create' | 'options' | 'quit';
 
 const SPLASH_TEXTS = [
   'Now on Mobile!',
@@ -13,7 +15,7 @@ const SPLASH_TEXTS = [
   'Torches Light the Dark!',
   'Doors, Stairs & Shears!',
   'Greedy Meshed 60 FPS!',
-  'Watch out for TNT!',
+  'Multiplayer Ready!',
   'Sand Has Gravity!',
 ];
 
@@ -23,6 +25,29 @@ interface TitleOverlayProps {
   dirtBg: string;
   isFullscreen: boolean;
   isTransitioning?: boolean;
+  playerName: string;
+  mpRooms: MpRoomInfo[];
+  mpConnected: boolean;
+  mpPingMs: number | null;
+  mpAdminConfigured: boolean;
+  mpError: string | null;
+  onPlayerNameChange: (name: string) => void;
+  onRefreshMpRooms: (wsUrl?: string) => void;
+  onClaimMpAdmin: (secret: string) => Promise<{ ok: boolean; message: string }>;
+  onCreateMpRoom: (opts: {
+    name: string;
+    seed: string;
+    gameMode: GameMode;
+    maxPlayers: number;
+    adminSecret: string;
+  }) => Promise<MpRoomInfo>;
+  onJoinMpRoom: (opts: {
+    roomId: string;
+    playerName: string;
+    adminSecret?: string;
+    wsUrl?: string;
+  }) => void;
+  onClearMpError: () => void;
   onPlayWorld: (worldId: string) => void;
   onCreateWorld: (opts: { name: string; seed: string; gameMode: GameMode }) => void;
   onDeleteWorld: (worldId: string) => void;
@@ -59,6 +84,18 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   dirtBg,
   isFullscreen,
   isTransitioning = false,
+  playerName,
+  mpRooms,
+  mpConnected,
+  mpPingMs,
+  mpAdminConfigured,
+  mpError,
+  onPlayerNameChange,
+  onRefreshMpRooms,
+  onClaimMpAdmin,
+  onCreateMpRoom,
+  onJoinMpRoom,
+  onClearMpError,
   onPlayWorld,
   onCreateWorld,
   onDeleteWorld,
@@ -74,6 +111,18 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   const [newSeed, setNewSeed] = useState('meadow-valley-42');
   const [newMode, setNewMode] = useState<GameMode>('survival');
 
+  // Multiplayer UI local state
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [directTarget, setDirectTarget] = useState('');
+  const [mpJoinSecret, setMpJoinSecret] = useState('');
+  const [mpRoomName, setMpRoomName] = useState('Craft Server');
+  const [mpRoomSeed, setMpRoomSeed] = useState('meadow-valley-42');
+  const [mpRoomMode, setMpRoomMode] = useState<GameMode>('survival');
+  const [mpMaxPlayers, setMpMaxPlayers] = useState(8);
+  const [mpAdminSecret, setMpAdminSecret] = useState('');
+  const [mpBusy, setMpBusy] = useState(false);
+  const [mpStatusNote, setMpStatusNote] = useState<string | null>(null);
+
   const splash = useMemo(
     () => SPLASH_TEXTS[Math.floor(Math.random() * SPLASH_TEXTS.length)],
     [],
@@ -85,10 +134,17 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       ? selectedWorldId
       : (worlds[0]?.id ?? null);
 
-  // Enter key on main title opens Singleplayer World Select screen
+  const effectiveSelectedRoomId =
+    selectedRoomId && mpRooms.some((r) => r.id === selectedRoomId)
+      ? selectedRoomId
+      : (mpRooms[0]?.id ?? null);
+
+  // Enter key on main title opens Singleplayer World Select screen (unless editing Player Name)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTransitioning) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (view === 'main' && e.code === 'Enter') {
         e.preventDefault();
         onUiClick();
@@ -96,7 +152,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       } else if (view !== 'main' && e.code === 'Escape') {
         e.preventDefault();
         onUiClick();
-        setView('main');
+        setView(view === 'mp_create' ? 'multiplayer' : 'main');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -403,6 +459,444 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     );
   }
 
+  if (view === 'multiplayer') {
+    const selectedRoom = mpRooms.find((r) => r.id === effectiveSelectedRoomId) ?? null;
+
+    const handleDirectConnect = () => {
+      const raw = directTarget.trim();
+      if (!raw) return;
+      onClearMpError();
+      setMpStatusNote(null);
+
+      if (raw.includes('://')) {
+        const validUrl = validateWsUrl(raw);
+        if (!validUrl) {
+          setMpStatusNote('Invalid WebSocket URL. Must begin with ws:// or wss://');
+          return;
+        }
+        onRefreshMpRooms(validUrl);
+        setMpStatusNote(`Connected to ${validUrl} — select a room or enter a room code.`);
+        return;
+      }
+
+      onJoinMpRoom({
+        roomId: raw.toUpperCase(),
+        playerName: sanitizePlayerName(playerName),
+        adminSecret: mpJoinSecret.trim() || undefined,
+      });
+    };
+
+    return (
+      <div
+        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-5 pixelated overflow-y-auto"
+        style={dirtStyle}
+        data-testid="multiplayer-screen"
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseUp={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        <div className="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+            Play Multiplayer
+          </h2>
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-1 border ${
+                mpConnected
+                  ? 'bg-[#1f3b22]/80 border-[#69c462] text-[#b8ffb0]'
+                  : 'bg-black/60 border-stone-600 text-stone-300'
+              }`}
+            >
+              <Wifi className="w-3.5 h-3.5" />
+              <span>{mpConnected ? (mpPingMs !== null ? `${mpPingMs} ms` : 'Online') : 'Connecting...'}</span>
+            </span>
+            <button
+              type="button"
+              data-testid="btn-mp-refresh"
+              onMouseEnter={onUiHover}
+              onClick={() => {
+                onUiClick();
+                onClearMpError();
+                onRefreshMpRooms();
+              }}
+              className="mc-btn px-2.5 py-1 text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {(mpError || mpStatusNote) && (
+          <div className="w-full max-w-2xl mt-2 px-3 py-2 text-xs font-bold border bg-[#3d1b1b]/90 border-[#d66060] text-[#ffd7d7]">
+            {mpError ?? mpStatusNote}
+          </div>
+        )}
+
+        {/* Room List */}
+        <div className="w-full max-w-2xl flex-1 my-3 border-y-2 border-black/80 bg-black/55 overflow-y-auto px-3 py-3 space-y-2 min-h-[160px]">
+          {mpRooms.length === 0 ? (
+            <div className="h-full min-h-[150px] flex flex-col items-center justify-center text-center px-4">
+              <Users className="w-8 h-8 text-stone-400 mb-2" />
+              <p className="text-sm font-bold text-stone-200 mc-text-shadow">
+                No active rooms right now
+              </p>
+              <p className="mt-1 text-xs text-stone-400 max-w-md">
+                Create a protected room with your Admin Secret, or connect to a custom server URL below.
+              </p>
+            </div>
+          ) : (
+            mpRooms.map((r) => {
+              const active = r.id === effectiveSelectedRoomId;
+              const full = r.playerCount >= r.maxPlayers;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  data-testid={`mp-room-${r.id}`}
+                  onMouseEnter={onUiHover}
+                  onClick={() => {
+                    onUiClick();
+                    setSelectedRoomId(r.id);
+                  }}
+                  onDoubleClick={() => {
+                    if (full || isTransitioning) return;
+                    onUiClick();
+                    onJoinMpRoom({
+                      roomId: r.id,
+                      playerName: sanitizePlayerName(playerName),
+                      adminSecret: mpJoinSecret.trim() || undefined,
+                    });
+                  }}
+                  className={`w-full text-left px-4 py-3 border-2 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#2a3142]/85 border-stone-200'
+                      : 'bg-black/35 border-transparent hover:bg-white/5 hover:border-stone-500/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-base font-bold text-white mc-text-shadow truncate">
+                        {r.name}
+                      </span>
+                      <span className="text-[11px] font-mono bg-black/60 border border-stone-600 px-1.5 py-0.5 text-stone-300">
+                        {r.id}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-bold tabular-nums text-[#9ae896]">
+                        {r.playerCount}/{r.maxPlayers}
+                      </span>
+                      {mpPingMs !== null && (
+                        <span className="text-[11px] tabular-nums text-stone-300">
+                          {mpPingMs}ms
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 border ${
+                          r.gameMode === 'creative'
+                            ? 'bg-[#2e4866] border-[#6ea4db] text-[#dceeff]'
+                            : 'bg-[#355429] border-[#78b35e] text-[#e3ffd9]'
+                        }`}
+                      >
+                        {r.gameMode === 'creative' ? 'Creative' : 'Survival'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-1 text-xs text-stone-300">
+                    Seed: {r.seed}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Direct Connect & Optional Admin Key */}
+        <div className="w-full max-w-2xl bg-black/50 border border-stone-600/80 p-3 mb-3 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              data-testid="input-mp-direct"
+              value={directTarget}
+              onChange={(e) => setDirectTarget(e.target.value)}
+              placeholder="Room Code (e.g. AB12CD) or wss://.../ws"
+              className="sm:col-span-2 bg-black border-2 border-stone-500 focus:border-white px-2.5 py-1.5 text-xs text-white outline-none"
+            />
+            <button
+              type="button"
+              data-testid="btn-mp-direct-connect"
+              onMouseEnter={onUiHover}
+              onClick={() => {
+                onUiClick();
+                handleDirectConnect();
+              }}
+              className="mc-btn py-1.5 text-xs font-bold cursor-pointer"
+            >
+              Direct Connect
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-300">
+            <span>Optional Admin Passkey (to use /kick, /tp, /gamemode, /clear):</span>
+            <input
+              type="password"
+              data-testid="input-mp-join-secret"
+              value={mpJoinSecret}
+              onChange={(e) => setMpJoinSecret(e.target.value)}
+              placeholder="Admin Secret (optional)"
+              className="bg-black border border-stone-500 focus:border-white px-2 py-1 text-xs text-white outline-none flex-1 min-w-[160px]"
+            />
+          </div>
+        </div>
+
+        {/* Bottom Action Bar */}
+        <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button
+            type="button"
+            data-testid="btn-mp-join-selected"
+            disabled={!selectedRoom || selectedRoom.playerCount >= selectedRoom.maxPlayers || isTransitioning}
+            onMouseEnter={onUiHover}
+            onClick={() => {
+              if (!selectedRoom || isTransitioning) return;
+              onUiClick();
+              onClearMpError();
+              onJoinMpRoom({
+                roomId: selectedRoom.id,
+                playerName: sanitizePlayerName(playerName),
+                adminSecret: mpJoinSecret.trim() || undefined,
+              });
+            }}
+            className="mc-btn-green py-2.5 text-sm font-bold cursor-pointer"
+          >
+            Join Room
+          </button>
+          <button
+            type="button"
+            data-testid="btn-mp-create-open"
+            onMouseEnter={onUiHover}
+            onClick={() => {
+              onUiClick();
+              onClearMpError();
+              setMpStatusNote(null);
+              setMpRoomSeed(randomSeed());
+              setView('mp_create');
+            }}
+            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+          >
+            Create Room (Protected)
+          </button>
+          <button
+            type="button"
+            data-testid="btn-mp-back"
+            onMouseEnter={onUiHover}
+            onClick={() => {
+              onUiClick();
+              setView('main');
+            }}
+            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+          >
+            Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'mp_create') {
+    const handleProtectedCreate = async () => {
+      if (mpBusy || isTransitioning) return;
+      onClearMpError();
+      setMpStatusNote(null);
+      const secret = mpAdminSecret.trim();
+      if (!secret) {
+        setMpStatusNote('Admin Secret is required to create a room.');
+        return;
+      }
+
+      setMpBusy(true);
+      try {
+        if (!mpAdminConfigured) {
+          const claimed = await onClaimMpAdmin(secret);
+          if (!claimed.ok) {
+            setMpStatusNote(claimed.message);
+            setMpBusy(false);
+            return;
+          }
+        }
+        const room = await onCreateMpRoom({
+          name: mpRoomName.trim() || 'Craft Server',
+          seed: mpRoomSeed.trim() || randomSeed(),
+          gameMode: mpRoomMode,
+          maxPlayers: mpMaxPlayers,
+          adminSecret: secret,
+        });
+        onJoinMpRoom({
+          roomId: room.id,
+          playerName: sanitizePlayerName(playerName),
+          adminSecret: secret,
+        });
+      } catch (err) {
+        setMpStatusNote(err instanceof Error ? err.message : 'Failed to create room.');
+      } finally {
+        setMpBusy(false);
+      }
+    };
+
+    return (
+      <div
+        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-6 pixelated overflow-y-auto"
+        style={dirtStyle}
+        data-testid="mp-create-screen"
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseUp={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+          Create Protected Room
+        </h2>
+
+        <div className="w-full max-w-md space-y-4 my-auto">
+          {!mpAdminConfigured && (
+            <div className="p-2.5 bg-[#2a3320]/90 border border-[#84bf5c] text-xs text-[#e4ffd1]">
+              <div className="font-bold flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-[#b3f584]" />
+                <span>First-Time Server Setup</span>
+              </div>
+              <p className="mt-1 text-[11px] text-stone-200">
+                No server ADMIN_SECRET env var is set yet. Enter a passkey (6+ chars) below to claim host admin protection and create your room.
+              </p>
+            </div>
+          )}
+
+          {(mpError || mpStatusNote) && (
+            <div className="p-2.5 bg-[#3d1b1b]/90 border border-[#d66060] text-xs font-bold text-[#ffd7d7]">
+              {mpError ?? mpStatusNote}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-stone-300 mb-1 mc-text-shadow">
+              Room Name
+            </label>
+            <input
+              type="text"
+              data-testid="input-mp-room-name"
+              value={mpRoomName}
+              maxLength={24}
+              onChange={(e) => setMpRoomName(e.target.value)}
+              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-stone-300 mc-text-shadow">
+                World Seed
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  setMpRoomSeed(randomSeed());
+                }}
+                className="text-xs text-[#ffff88] hover:underline cursor-pointer"
+              >
+                Randomize
+              </button>
+            </div>
+            <input
+              type="text"
+              data-testid="input-mp-room-seed"
+              value={mpRoomSeed}
+              maxLength={32}
+              onChange={(e) => setMpRoomSeed(e.target.value)}
+              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              data-testid="btn-mp-toggle-mode"
+              onClick={() => {
+                onUiClick();
+                setMpRoomMode((prev) => (prev === 'survival' ? 'creative' : 'survival'));
+              }}
+              className="mc-btn py-2 text-xs font-bold cursor-pointer"
+            >
+              Mode: {mpRoomMode === 'survival' ? 'Survival' : 'Creative'}
+            </button>
+
+            <div className="flex items-center justify-between bg-black/75 border-2 border-stone-500 px-3 py-1.5 text-xs text-white">
+              <span className="font-bold">Max Players:</span>
+              <select
+                value={mpMaxPlayers}
+                onChange={(e) => setMpMaxPlayers(Number(e.target.value))}
+                className="bg-black text-white font-bold outline-none cursor-pointer"
+              >
+                {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#ffd94a] mb-1 mc-text-shadow">
+              Admin Secret / Passkey (Required)
+            </label>
+            <input
+              type="password"
+              data-testid="input-mp-admin-secret"
+              value={mpAdminSecret}
+              onChange={(e) => setMpAdminSecret(e.target.value)}
+              placeholder="Enter server Admin Secret..."
+              className="w-full bg-black border-2 border-[#d6b347] focus:border-white px-3 py-2 text-sm text-white outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="w-full max-w-md grid grid-cols-2 gap-3 mt-4">
+          <button
+            type="button"
+            data-testid="btn-mp-confirm-create"
+            disabled={mpBusy || isTransitioning}
+            onMouseEnter={onUiHover}
+            onClick={() => {
+              onUiClick();
+              void handleProtectedCreate();
+            }}
+            className="mc-btn-green py-2.5 text-sm font-bold cursor-pointer"
+          >
+            {mpBusy ? 'Creating...' : 'Create & Join'}
+          </button>
+          <button
+            type="button"
+            data-testid="btn-mp-cancel-create"
+            onMouseEnter={onUiHover}
+            onClick={() => {
+              onUiClick();
+              setView('multiplayer');
+            }}
+            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (view === 'options') {
     return (
       <div
@@ -563,9 +1057,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
       </div>
 
-      {/* Classic centered vertical stack of beveled gray buttons */}
+      {/* Classic centered vertical stack with Player Name box + Singleplayer + Multiplayer */}
       <div
-        className="pointer-events-auto w-full max-w-[360px] space-y-3 my-auto"
+        className="pointer-events-auto w-full max-w-[360px] space-y-2.5 my-auto"
         onMouseDown={(e) => e.stopPropagation()}
         onMouseUp={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
@@ -574,6 +1068,22 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
+        <div className="bg-black/65 border-2 border-stone-500/80 px-3 py-2">
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-300 mb-1 mc-text-shadow">
+            Player Name
+          </label>
+          <input
+            type="text"
+            data-testid="input-player-name"
+            value={playerName}
+            maxLength={16}
+            onChange={(e) => onPlayerNameChange(e.target.value)}
+            onBlur={() => onPlayerNameChange(sanitizePlayerName(playerName))}
+            placeholder="Steve"
+            className="w-full bg-black border border-stone-500 focus:border-white px-2.5 py-1.5 text-sm font-bold text-white outline-none"
+          />
+        </div>
+
         <button
           type="button"
           data-start="true"
@@ -585,9 +1095,26 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             onUiClick();
             setView('singleplayer');
           }}
-          className="mc-btn-green w-full py-3 text-base font-bold tracking-wide cursor-pointer"
+          className="mc-btn-green w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
         >
           Singleplayer
+        </button>
+
+        <button
+          type="button"
+          data-testid="btn-multiplayer"
+          disabled={isTransitioning}
+          onMouseEnter={onUiHover}
+          onClick={() => {
+            if (isTransitioning) return;
+            onUiClick();
+            onClearMpError();
+            setView('multiplayer');
+            onRefreshMpRooms();
+          }}
+          className="mc-btn w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
+        >
+          Multiplayer
         </button>
 
         <div className="grid grid-cols-2 gap-3 pt-1">
@@ -623,7 +1150,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-stone-200/90 mc-text-shadow px-2">
         <span>What a Craft 1.0</span>
         <span className="hidden sm:inline">
-          WASD Move · {settings.sprintKey === 'ctrl' ? 'Ctrl' : 'R'} / Double-W Sprint · Shift Sneak · E Inventory · L Advancements · F3 Debug
+          WASD Move · Tap {settings.sprintKey === 'ctrl' ? 'Ctrl' : 'R'} Sprint · T Chat · E Inventory · F3 Debug
         </span>
       </div>
     </div>

@@ -8,6 +8,41 @@ const DB_VERSION = 1;
 const STORE_NAME = 'worlds';
 const FALLBACK_KEY = 'voxelcraft_worlds_fallback_v2';
 export const SETTINGS_STORAGE_KEY = 'voxelcraft_settings_v1';
+export const PLAYER_NAME_STORAGE_KEY = 'voxelcraft_player_name_v1';
+
+export function sanitizePlayerName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Steve';
+  const cleaned = raw
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 16);
+  return cleaned.length > 0 ? cleaned : 'Steve';
+}
+
+export function loadPlayerName(storage?: Storage): string {
+  try {
+    const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (!target) return 'Steve';
+    const raw = target.getItem(PLAYER_NAME_STORAGE_KEY);
+    return raw ? sanitizePlayerName(raw) : 'Steve';
+  } catch {
+    return 'Steve';
+  }
+}
+
+export function savePlayerName(name: string, storage?: Storage): string {
+  const clean = sanitizePlayerName(name);
+  try {
+    const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (target) {
+      target.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+    }
+  } catch {
+    // Ignore quota / private-mode errors
+  }
+  return clean;
+}
 
 export type GraphicsQuality = 'fast' | 'fancy';
 
@@ -23,6 +58,7 @@ export interface PersistedSettings {
   musicVolume: number;
   muted: boolean;
   sprintKey: SprintKeyOption;
+  autoJump: boolean;
 }
 
 export const DEFAULT_PERSISTED_SETTINGS: PersistedSettings = {
@@ -37,6 +73,7 @@ export const DEFAULT_PERSISTED_SETTINGS: PersistedSettings = {
   musicVolume: 0.38,
   muted: false,
   sprintKey: 'ctrl',
+  autoJump: false,
 };
 
 function clampNum(val: unknown, min: number, max: number, fallback: number): number {
@@ -45,12 +82,18 @@ function clampNum(val: unknown, min: number, max: number, fallback: number): num
   return Math.max(min, Math.min(max, n));
 }
 
-export function sanitizeSettings(raw: Partial<PersistedSettings> | null | undefined): PersistedSettings {
+export function sanitizeSettings(
+  raw: Partial<PersistedSettings> | null | undefined,
+  maxRenderDistance = 12,
+): PersistedSettings {
   const src = raw ?? {};
   const graphicsQuality: GraphicsQuality = src.graphicsQuality === 'fast' ? 'fast' : 'fancy';
   const sprintKey: SprintKeyOption = src.sprintKey === 'r' ? 'r' : 'ctrl';
+  const cappedMaxDist = Math.max(2, Math.min(12, Math.round(maxRenderDistance)));
   return {
-    renderDistance: Math.round(clampNum(src.renderDistance, 2, 12, DEFAULT_PERSISTED_SETTINGS.renderDistance)),
+    renderDistance: Math.round(
+      clampNum(src.renderDistance, 2, cappedMaxDist, Math.min(cappedMaxDist, DEFAULT_PERSISTED_SETTINGS.renderDistance)),
+    ),
     mouseSensitivity:
       Math.round(clampNum(src.mouseSensitivity, 0.1, 3.0, DEFAULT_PERSISTED_SETTINGS.mouseSensitivity) * 10) / 10,
     fov: Math.round(clampNum(src.fov, 60, 100, DEFAULT_PERSISTED_SETTINGS.fov)),
@@ -66,27 +109,42 @@ export function sanitizeSettings(raw: Partial<PersistedSettings> | null | undefi
     musicVolume: clampNum(src.musicVolume, 0, 1, DEFAULT_PERSISTED_SETTINGS.musicVolume),
     muted: typeof src.muted === 'boolean' ? src.muted : DEFAULT_PERSISTED_SETTINGS.muted,
     sprintKey,
+    autoJump:
+      typeof src.autoJump === 'boolean' ? src.autoJump : DEFAULT_PERSISTED_SETTINGS.autoJump,
   };
 }
 
-export function loadPersistedSettings(storage?: Storage): PersistedSettings {
+export function loadPersistedSettings(
+  storage?: Storage,
+  opts?: { isTouchDevice?: boolean },
+): PersistedSettings {
+  const isTouch = Boolean(opts?.isTouchDevice);
+  const defaults: PersistedSettings = isTouch
+    ? { ...DEFAULT_PERSISTED_SETTINGS, autoJump: true, renderDistance: 4 }
+    : { ...DEFAULT_PERSISTED_SETTINGS };
+  const maxDist = isTouch ? 6 : 12;
+
   try {
     const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
-    if (!target) return { ...DEFAULT_PERSISTED_SETTINGS };
+    if (!target) return defaults;
     const raw = target.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PERSISTED_SETTINGS };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
-    return sanitizeSettings(parsed);
+    return sanitizeSettings(parsed, maxDist);
   } catch {
-    return { ...DEFAULT_PERSISTED_SETTINGS };
+    return defaults;
   }
 }
 
-export function savePersistedSettings(settings: PersistedSettings, storage?: Storage): void {
+export function savePersistedSettings(
+  settings: PersistedSettings,
+  storage?: Storage,
+  maxRenderDistance = 12,
+): void {
   try {
     const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
     if (!target) return;
-    target.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(sanitizeSettings(settings)));
+    target.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(sanitizeSettings(settings, maxRenderDistance)));
   } catch {
     // Ignore storage quota or private-mode errors
   }

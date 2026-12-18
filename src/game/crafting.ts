@@ -401,6 +401,40 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     pattern: [[BlockId.GreenWool, BlockId.GreenWool]],
     output: { id: BlockId.GreenCarpet, count: 3 },
   },
+  // Decorative Masonry, Wood Variants & Lanterns
+  {
+    id: 'stone_bricks',
+    name: 'Stone Bricks',
+    pattern: [
+      [BlockId.Stone, BlockId.Stone],
+      [BlockId.Stone, BlockId.Stone],
+    ],
+    output: { id: BlockId.StoneBricks, count: 4 },
+  },
+  {
+    id: 'birch_planks',
+    name: 'Birch Planks',
+    shapeless: true,
+    pattern: [[BlockId.OakLog, BlockId.Sand]],
+    output: { id: BlockId.BirchPlanks, count: 4 },
+  },
+  {
+    id: 'spruce_planks',
+    name: 'Spruce Planks',
+    shapeless: true,
+    pattern: [[BlockId.OakLog, BlockId.Dirt]],
+    output: { id: BlockId.SprucePlanks, count: 4 },
+  },
+  {
+    id: 'lantern',
+    name: 'Lantern',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.IronIngot, BlockId.Torch, BlockId.IronIngot],
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+    ],
+    output: { id: BlockId.Lantern, count: 1 },
+  },
 ];
 
 // ============================================================================
@@ -455,6 +489,8 @@ export function getFuelBurnTime(fuelId: BlockId): number {
     case BlockId.OakLog:
       return SMELT_DURATION_SEC * 3; // Smelts 3 items
     case BlockId.OakPlanks:
+    case BlockId.BirchPlanks:
+    case BlockId.SprucePlanks:
       return SMELT_DURATION_SEC * 2; // Smelts 2 items
     case BlockId.Stick:
       return SMELT_DURATION_SEC * 1; // Smelts 1 item

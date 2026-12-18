@@ -50,6 +50,7 @@ export interface PlayerInput {
   jumpJustPressed: boolean;
   sneakHeld: boolean;
   sprintHeld: boolean;
+  autoJump?: boolean;
 }
 
 export interface PhysicsStepEvents {
@@ -61,6 +62,7 @@ export interface PhysicsStepEvents {
   died: boolean;
   movedDist: number;
   sprintedDist: number;
+  sprintCancelled: boolean;
 }
 
 export function createPhysicsEvents(): PhysicsStepEvents {
@@ -73,6 +75,7 @@ export function createPhysicsEvents(): PhysicsStepEvents {
     died: false,
     movedDist: 0,
     sprintedDist: 0,
+    sprintCancelled: false,
   };
 }
 
@@ -549,6 +552,7 @@ export function stepPlayerPhysics(
   events.died = false;
   events.movedDist = 0;
   events.sprintedDist = 0;
+  events.sprintCancelled = false;
 
   if (dt <= 0 || state.dead) return events;
 
@@ -602,6 +606,7 @@ export function stepPlayerPhysics(
     moveZ /= moveLen;
   }
 
+  const wasSprinting = state.sprinting;
   state.sneaking = input.sneakHeld && !state.flying;
   const canSprint =
     input.forward &&
@@ -611,6 +616,9 @@ export function stepPlayerPhysics(
     !inCobweb &&
     (gameMode === 'creative' || state.hunger > 6);
   state.sprinting = input.sprintHeld && canSprint;
+  if (wasSprinting && !state.sprinting) {
+    events.sprintCancelled = true;
+  }
 
   const targetEye = state.sneaking ? PLAYER_EYE_SNEAKING : PLAYER_EYE_STANDING;
   state.eyeHeight += (targetEye - state.eyeHeight) * (1 - Math.exp(-16 * dt));
@@ -715,6 +723,29 @@ export function stepPlayerPhysics(
         if (gameMode === 'survival' && state.sprinting) {
           state.exhaustion += 0.35;
         }
+      } else if (
+        input.autoJump &&
+        input.forward &&
+        !state.sneaking &&
+        state.onGround &&
+        moveLen > 0
+      ) {
+        const probeX = state.x + moveX * 0.24;
+        const probeZ = state.z + moveZ * 0.24;
+        if (
+          collidesWithWorld(world, probeX, state.y + AUTO_STEP_HEIGHT, probeZ) &&
+          !collidesWithWorld(world, probeX, state.y + 1.05, probeZ) &&
+          !collidesWithWorld(world, state.x, state.y + 1.05, state.z)
+        ) {
+          state.vy = 8.4;
+          state.onGround = false;
+          state.coyoteTimer = 0;
+          state.jumpBufferTimer = 0;
+          events.jumped = true;
+          if (gameMode === 'survival' && state.sprinting) {
+            state.exhaustion += 0.35;
+          }
+        }
       }
     }
   }
@@ -749,6 +780,7 @@ export function stepPlayerPhysics(
   const prevZ = state.z;
 
   // Axis-separated collision with Shift-Sneak cliff edge protection & smooth Stairs/Slab auto-step-up
+  let blockedHoriz = false;
   const nextX = state.x + state.vx * dt;
   const blockSneakEdgeX =
     state.sneaking &&
@@ -773,9 +805,11 @@ export function stepPlayerPhysics(
       state.y = stepTopY + 0.0005;
     } else {
       state.vx = 0;
+      blockedHoriz = true;
     }
   } else {
     state.vx = 0;
+    blockedHoriz = true;
   }
 
   const nextZ = state.z + state.vz * dt;
@@ -801,9 +835,22 @@ export function stepPlayerPhysics(
       state.y = stepTopY + 0.0005;
     } else {
       state.vz = 0;
+      blockedHoriz = true;
     }
   } else {
     state.vz = 0;
+    blockedHoriz = true;
+  }
+
+  // Cancel sprint ONLY if forward horizontal velocity is genuinely halted by a solid obstacle
+  // (explicitly preserves sprint momentum when crossing 1-block obstacles via Auto-Jump)
+  if (state.sprinting && blockedHoriz && input.forward && !events.jumped) {
+    const forwardSpeed = ((state.x - prevX) * forwardX + (state.z - prevZ) * forwardZ) / dt;
+    const ascendingAutoJump = input.autoJump && state.vy > 1.5;
+    if (forwardSpeed < 0.75 && !ascendingAutoJump) {
+      state.sprinting = false;
+      events.sprintCancelled = true;
+    }
   }
 
   const nextY = state.y + state.vy * dt;
