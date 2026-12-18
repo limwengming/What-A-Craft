@@ -1,0 +1,6 @@
+{
+  "name": "VoxelCraft",
+  "description": "A self-contained, browser-based 3D voxel sandbox game with procedural terrain, pixel-art textures, Web Audio sound effects, and IndexedDB world persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

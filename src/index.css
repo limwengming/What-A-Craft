@@ -1,0 +1,213 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    -webkit-font-smoothing: antialiased;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+@keyframes rotatePhone {
+  0%, 15% {
+    transform: rotate(0deg);
+  }
+  45%, 75% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-rotate-phone {
+  animation: rotatePhone 2.4s ease-in-out infinite;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Classic Minecraft beveled stone button */
+.mc-btn {
+  background: linear-gradient(180deg, #7c8087 0%, #6b6f76 52%, #5e6268 100%);
+  border: 2px solid #0e1013;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.28),
+    inset -2px -3px 0 rgba(0, 0, 0, 0.42);
+  color: #f4f4f2;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.72);
+  transition: background-color 80ms ease, border-color 80ms ease, color 80ms ease;
+}
+
+.mc-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #7f8dc4 0%, #6d7ab2 52%, #5e6a9e 100%);
+  border-color: #dce6ff;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.36),
+    inset -2px -3px 0 rgba(20, 28, 56, 0.48);
+  color: #ffffa0;
+}
+
+.mc-btn:active:not(:disabled) {
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.45),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.16);
+  transform: translateY(1px);
+}
+
+.mc-btn:disabled {
+  background: #3d4045;
+  color: #8b8f96;
+  border-color: #16181c;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: not-allowed;
+}
+
+.mc-btn-green {
+  background: linear-gradient(180deg, #5c9940 0%, #4b8232 52%, #3d6d28 100%);
+  border: 2px solid #0e160a;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.26),
+    inset -2px -3px 0 rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.72);
+}
+
+.mc-btn-green:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6bb04b 0%, #58963c 52%, #498030 100%);
+  border-color: #e4ffd4;
+  color: #ffffa8;
+}
+
+.mc-btn-danger {
+  background: linear-gradient(180deg, #9c3b36 0%, #822e29 52%, #6b2420 100%);
+  border: 2px solid #180908;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
+    inset -2px -3px 0 rgba(0, 0, 0, 0.48);
+  color: #fff2f0;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.75);
+}
+
+.mc-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #b84842 0%, #993833 52%, #802c27 100%);
+  border-color: #ffd4d0;
+  color: #ffffa8;
+}
+
+.mc-btn-danger:disabled,
+.mc-btn-green:disabled {
+  background: #3d4045;
+  color: #8b8f96;
+  border-color: #16181c;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: not-allowed;
+}
+
+/* Classic Minecraft light-stone GUI container (Inventory / Crafting / Chest) */
+.mc-gui-panel {
+  background: #c6c6c6;
+  border: 3px solid #171717;
+  box-shadow:
+    inset 3px 3px 0 #ffffff,
+    inset -3px -3px 0 #555555,
+    0 20px 48px rgba(0, 0, 0, 0.72);
+}
+
+/* Classic Minecraft recessed inventory slot */
+.mc-slot {
+  background: #8b8b8b;
+  box-shadow:
+    inset 2px 2px 0 #373737,
+    inset -2px -2px 0 #ffffff;
+}
+
+.mc-slot:hover {
+  background: #a4a4a4;
+}
+
+/* Dark charcoal hotbar slot */
+.voxel-slot {
+  background: rgba(24, 27, 32, 0.86);
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.65),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.voxel-slot-active {
+  background: rgba(54, 60, 72, 0.92);
+  box-shadow:
+    0 0 0 2px #f7f7f2,
+    0 0 0 4px #181a1e,
+    inset 2px 2px 0 rgba(255, 255, 255, 0.25);
+}
+
+.mc-text-shadow {
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.8);
+}
+
+/* Classic diagonal pulsing splash text */
+@keyframes splashPulse {
+  0%,
+  100% {
+    transform: rotate(-16deg) scale(1);
+  }
+  50% {
+    transform: rotate(-16deg) scale(1.08);
+  }
+}
+
+.mc-splash {
+  animation: splashPulse 1.35s ease-in-out infinite;
+  text-shadow: 2px 2px 0 #3f3f00;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-splash {
+    animation: none;
+    transform: rotate(-16deg);
+  }
+}
+
+/* Minecraft-style stone slider */
+input[type="range"].voxel-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  background: #1a1c20;
+  border: 2px solid #0e1013;
+  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.7);
+  outline: none;
+}
+
+input[type="range"].voxel-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 24px;
+  background: #878b94;
+  border: 2px solid #0e1013;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.35), inset -2px -2px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+input[type="range"].voxel-slider::-moz-range-thumb {
+  width: 16px;
+  height: 24px;
+  background: #878b94;
+  border: 2px solid #0e1013;
+  border-radius: 0;
+  cursor: pointer;
+}
