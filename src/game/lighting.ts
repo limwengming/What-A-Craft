@@ -11,6 +11,7 @@ export interface LightWorldAccessor {
   hasChunkAt(x: number, z: number): boolean;
   /** Optional direct chunk typed-array lookup for ultra-fast zero-Map-overhead lighting */
   getChunkBlocks?(cx: number, cz: number): Uint8Array | null;
+  dimension?: 'overworld' | 'nether' | 'end';
 }
 
 export interface ChunkLightGrid {
@@ -79,6 +80,14 @@ export function isLightTransparent(id: BlockId): boolean {
     case BlockId.Poppy:
     case BlockId.Dandelion:
     case BlockId.Lantern:
+    case BlockId.NetherPortal:
+    case BlockId.EndPortal:
+    case BlockId.EndPortalFrame:
+    case BlockId.DragonEgg:
+    case BlockId.EnchantingTable:
+    case BlockId.Farmland:
+    case BlockId.WheatCrop:
+    case BlockId.Fire:
       return true;
     default:
       return false;
@@ -92,11 +101,19 @@ export function getBlockLightEmission(id: BlockId): number {
     case BlockId.Lava:
     case BlockId.RedstoneLampLit:
     case BlockId.Lantern:
+    case BlockId.Fire:
       return 15;
     case BlockId.Torch:
+    case BlockId.EndPortal:
       return 14;
     case BlockId.FurnaceLit:
       return 13;
+    case BlockId.NetherPortal:
+      return 12;
+    case BlockId.EnchantingTable:
+      return 8;
+    case BlockId.DragonEgg:
+      return 6;
     default:
       return 0;
   }
@@ -107,11 +124,13 @@ export function lightGridIndex(lx: number, y: number, lz: number): number {
 }
 
 const _chunkCache: Array<Uint8Array | null> = new Array(9).fill(null);
+const _colLowestSky15 = new Int8Array(LIGHT_GRID_W * LIGHT_GRID_W);
+const _colHighestDarkAir = new Int8Array(LIGHT_GRID_W * LIGHT_GRID_W);
 
 /**
  * Computes sky light (0..15) and localized block/torch light (0..15) for chunk (cx, cz)
- * with an 8-block horizontal padding margin using zero-GC reusable buffers and a 3x3 chunk
- * typed-array cache for sub-millisecond computation.
+ * with an 8-block horizontal padding margin using zero-GC reusable buffers, column dark-air culling,
+ * and a 3x3 chunk typed-array cache for sub-millisecond computation even deep underground.
  */
 export function computeChunkLightGrid(
   world: LightWorldAccessor,
@@ -124,10 +143,12 @@ export function computeChunkLightGrid(
   _skyLight.fill(0);
   _blockLight.fill(0);
   _transparentMask.fill(0);
+  _colLowestSky15.fill(LIGHT_WORLD_HEIGHT);
+  _colHighestDarkAir.fill(-1);
 
   let blockHead = 0;
   let blockTail = 0;
-  let maxSolidY = 0;
+  let anyDarkTransparent = false;
 
   const hasFastLookup = typeof world.getChunkBlocks === 'function';
   if (hasFastLookup) {
@@ -139,13 +160,14 @@ export function computeChunkLightGrid(
     }
   }
 
-  // Pass 1: Vertical sky-light rays + seed emissive blocks
+  // Pass 1: Vertical sky-light rays + seed emissive blocks + track per-column dark transparent ceilings
   const strideY = LIGHT_GRID_W * LIGHT_GRID_W;
   for (let lz = 0; lz < LIGHT_GRID_W; lz++) {
     const wz = originZ + lz;
     const chunkRow = hasFastLookup ? (lz < 8 ? 0 : lz < 24 ? 1 : 2) * 3 : 0;
     const clz = ((wz % LIGHT_CHUNK_SIZE) + LIGHT_CHUNK_SIZE) % LIGHT_CHUNK_SIZE;
     const zChunkOff = clz * LIGHT_CHUNK_SIZE;
+    const colRowOff = lz * LIGHT_GRID_W;
 
     for (let lx = 0; lx < LIGHT_GRID_W; lx++) {
       const wx = originX + lx;
@@ -162,7 +184,10 @@ export function computeChunkLightGrid(
 
       const clx = ((wx % LIGHT_CHUNK_SIZE) + LIGHT_CHUNK_SIZE) % LIGHT_CHUNK_SIZE;
       const colChunkOff = zChunkOff + clx;
+      const colIdx = colRowOff + lx;
       let skyBlocked = !chunkLoaded;
+      let lowestSky15 = LIGHT_WORLD_HEIGHT;
+      let highestDarkAir = -1;
 
       for (let y = LIGHT_WORLD_HEIGHT - 1; y >= 0; y--) {
         const idx = (y * LIGHT_GRID_W + lz) * LIGHT_GRID_W + lx;
@@ -173,10 +198,6 @@ export function computeChunkLightGrid(
           : BlockId.Stone;
         const transparent = isLightTransparent(id);
         _transparentMask[idx] = transparent ? 1 : 0;
-
-        if (!transparent && y > maxSolidY) {
-          maxSolidY = y;
-        }
 
         const emit = getBlockLightEmission(id);
         if (emit > 0) {
@@ -189,16 +210,30 @@ export function computeChunkLightGrid(
         if (!skyBlocked) {
           if (transparent) {
             _skyLight[idx] = 15;
+            lowestSky15 = y;
           } else {
             skyBlocked = true;
           }
+        } else if (transparent && highestDarkAir < 0) {
+          highestDarkAir = y;
+          anyDarkTransparent = true;
+        }
+        // In The Nether, provide moody subterranean ambient visibility beneath the netherrack ceiling
+        if (world.dimension === 'nether' && transparent && _skyLight[idx] < 9) {
+          _skyLight[idx] = 9;
         }
       }
+
+      _colLowestSky15[colIdx] = lowestSky15;
+      _colHighestDarkAir[colIdx] = highestDarkAir;
     }
   }
 
   // Pass 2: Localized BFS spread for block/torch light (stops at level <= 2 for fast bounded radius)
-  while (blockHead < blockTail) {
+  let blockBfsSteps = 0;
+  const maxBlockBfsSteps = 8192;
+  while (blockHead < blockTail && blockBfsSteps < maxBlockBfsSteps) {
+    blockBfsSteps++;
     const idx = _bfsQueue[blockHead++];
     const level = _blockLight[idx];
     if (level <= 2) continue;
@@ -253,84 +288,99 @@ export function computeChunkLightGrid(
     }
   }
 
-  // Pass 3: Seed only sky-light boundary cells up to maxSolidY + 1 and BFS spread
-  let skyHead = 0;
-  let skyTail = 0;
-  const maxScanY = Math.min(LIGHT_WORLD_HEIGHT - 1, maxSolidY + 1);
+  // Pass 3: Skip completely if no shadowed air/transparent cells exist; otherwise seed only adjacent sky columns
+  if (anyDarkTransparent) {
+    let skyHead = 0;
+    let skyTail = 0;
 
-  for (let y = 0; y <= maxScanY; y++) {
-    const yOff = y * strideY;
     for (let lz = 0; lz < LIGHT_GRID_W; lz++) {
-      const rowOff = yOff + lz * LIGHT_GRID_W;
+      const colRowOff = lz * LIGHT_GRID_W;
       for (let lx = 0; lx < LIGHT_GRID_W; lx++) {
-        const idx = rowOff + lx;
-        if (_skyLight[idx] !== 15) continue;
+        const colIdx = colRowOff + lx;
+        const lowY = _colLowestSky15[colIdx];
+        if (lowY >= LIGHT_WORLD_HEIGHT) continue;
 
-        const hasDarkNeighbor =
-          (lx > 0 && _transparentMask[idx - 1] && _skyLight[idx - 1] < 14) ||
-          (lx < LIGHT_GRID_W - 1 && _transparentMask[idx + 1] && _skyLight[idx + 1] < 14) ||
-          (lz > 0 && _transparentMask[idx - LIGHT_GRID_W] && _skyLight[idx - LIGHT_GRID_W] < 14) ||
-          (lz < LIGHT_GRID_W - 1 && _transparentMask[idx + LIGHT_GRID_W] && _skyLight[idx + LIGHT_GRID_W] < 14) ||
-          (y > 0 && _transparentMask[idx - strideY] && _skyLight[idx - strideY] < 14);
+        let maxDarkY = _colHighestDarkAir[colIdx];
+        if (lx > 0 && _colHighestDarkAir[colIdx - 1] > maxDarkY) maxDarkY = _colHighestDarkAir[colIdx - 1];
+        if (lx < LIGHT_GRID_W - 1 && _colHighestDarkAir[colIdx + 1] > maxDarkY) maxDarkY = _colHighestDarkAir[colIdx + 1];
+        if (lz > 0 && _colHighestDarkAir[colIdx - LIGHT_GRID_W] > maxDarkY) maxDarkY = _colHighestDarkAir[colIdx - LIGHT_GRID_W];
+        if (lz < LIGHT_GRID_W - 1 && _colHighestDarkAir[colIdx + LIGHT_GRID_W] > maxDarkY) maxDarkY = _colHighestDarkAir[colIdx + LIGHT_GRID_W];
+        if (maxDarkY < lowY) continue;
 
-        if (hasDarkNeighbor && skyTail < _bfsQueue.length) {
-          _bfsQueue[skyTail++] = idx;
+        const yEnd = Math.min(LIGHT_WORLD_HEIGHT - 1, maxDarkY + 1);
+        for (let y = lowY; y <= yEnd; y++) {
+          const idx = y * strideY + colIdx;
+          if (_skyLight[idx] !== 15) continue;
+
+          const hasDarkNeighbor =
+            (lx > 0 && _transparentMask[idx - 1] && _skyLight[idx - 1] < 14) ||
+            (lx < LIGHT_GRID_W - 1 && _transparentMask[idx + 1] && _skyLight[idx + 1] < 14) ||
+            (lz > 0 && _transparentMask[idx - LIGHT_GRID_W] && _skyLight[idx - LIGHT_GRID_W] < 14) ||
+            (lz < LIGHT_GRID_W - 1 && _transparentMask[idx + LIGHT_GRID_W] && _skyLight[idx + LIGHT_GRID_W] < 14) ||
+            (y > 0 && _transparentMask[idx - strideY] && _skyLight[idx - strideY] < 14);
+
+          if (hasDarkNeighbor && skyTail < _bfsQueue.length) {
+            _bfsQueue[skyTail++] = idx;
+          }
         }
       }
     }
-  }
 
-  while (skyHead < skyTail) {
-    const idx = _bfsQueue[skyHead++];
-    const level = _skyLight[idx];
-    if (level <= 1) continue;
-    const nextLevel = level - 1;
+    let skyBfsSteps = 0;
+    const maxSkyBfsSteps = 12288;
+    while (skyHead < skyTail && skyBfsSteps < maxSkyBfsSteps) {
+      skyBfsSteps++;
+      const idx = _bfsQueue[skyHead++];
+      const level = _skyLight[idx];
+      if (level <= 1) continue;
+      const nextLevel = level - 1;
 
-    const lx = idx & 31;
-    const tmp = idx >> 5;
-    const lz = tmp & 31;
-    const y = tmp >> 5;
+      const lx = idx & 31;
+      const tmp = idx >> 5;
+      const lz = tmp & 31;
+      const y = tmp >> 5;
 
-    if (lx > 0) {
-      const nIdx = idx - 1;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (lx > 0) {
+        const nIdx = idx - 1;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
-    }
-    if (lx < LIGHT_GRID_W - 1) {
-      const nIdx = idx + 1;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (lx < LIGHT_GRID_W - 1) {
+        const nIdx = idx + 1;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
-    }
-    if (lz > 0) {
-      const nIdx = idx - LIGHT_GRID_W;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (lz > 0) {
+        const nIdx = idx - LIGHT_GRID_W;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
-    }
-    if (lz < LIGHT_GRID_W - 1) {
-      const nIdx = idx + LIGHT_GRID_W;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (lz < LIGHT_GRID_W - 1) {
+        const nIdx = idx + LIGHT_GRID_W;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
-    }
-    if (y > 0) {
-      const nIdx = idx - strideY;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (y > 0) {
+        const nIdx = idx - strideY;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
-    }
-    if (y < LIGHT_WORLD_HEIGHT - 1) {
-      const nIdx = idx + strideY;
-      if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
-        _skyLight[nIdx] = nextLevel;
-        if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+      if (y < LIGHT_WORLD_HEIGHT - 1) {
+        const nIdx = idx + strideY;
+        if (_transparentMask[nIdx] && _skyLight[nIdx] < nextLevel) {
+          _skyLight[nIdx] = nextLevel;
+          if (skyTail < _bfsQueue.length) _bfsQueue[skyTail++] = nIdx;
+        }
       }
     }
   }

@@ -9,6 +9,15 @@ import {
   SMELT_DURATION_SEC,
 } from '../game/crafting';
 
+import {
+  applyOutsideInventoryDrop,
+  applySlotLeftClick,
+  applySlotRightClick,
+  flushContainerItemsToInventory,
+  quickTransferSlot,
+  swapSlots,
+} from '../game/inventoryActions';
+
 interface FurnaceModalProps {
   pos: [number, number, number];
   furnace: FurnaceState;
@@ -16,15 +25,20 @@ interface FurnaceModalProps {
   blockIcons: Record<BlockId, string>;
   onUpdateInventory: (next: Array<InventorySlot | null>) => void;
   onUpdateFurnace: (pos: [number, number, number], next: FurnaceState) => void;
+  onDropItemToWorld?: (item: InventorySlot) => void;
+  onRegisterCloseFlush?: (fn: (() => void) | null) => void;
   onUiClick: () => void;
   onClose: () => void;
 }
 
-interface FurnaceDragState {
-  button: 0 | 2;
-  startIndex: number;
-  movedToOtherSlot: boolean;
+interface RightPaintDragState {
   visited: Set<number>;
+}
+
+interface PickupDragOrigin {
+  type: 'inventory' | 'furnace';
+  index?: number;
+  key?: 'input' | 'fuel' | 'output';
 }
 
 function durabilityColor(ratio: number): string {
@@ -40,6 +54,8 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
   blockIcons,
   onUpdateInventory,
   onUpdateFurnace,
+  onDropItemToWorld,
+  onRegisterCloseFlush,
   onUiClick,
   onClose,
 }) => {
@@ -51,55 +67,78 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
   cursorRef.current = cursorItem;
   const invRef = useRef(inventory);
   invRef.current = inventory;
-  const dragRef = useRef<FurnaceDragState | null>(null);
+  const furnaceRef = useRef(furnace);
+  furnaceRef.current = furnace;
+  const rightPaintDragRef = useRef<RightPaintDragState | null>(null);
+  const pickupDragOriginRef = useRef<PickupDragOrigin | null>(null);
+  const hoveredSlotRef = useRef<
+    | { type: 'inventory'; index: number }
+    | { type: 'furnace'; key: 'input' | 'fuel' | 'output' }
+    | null
+  >(null);
+  const flushRef = useRef<() => void>(() => {});
 
   const setCursorSync = useCallback((next: InventorySlot | null) => {
     cursorRef.current = next;
     setCursorItem(next);
   }, []);
 
-  const handleSafeClose = () => {
-    dragRef.current = null;
-    if (cursorRef.current) {
-      const res = addItemToSlots(
-        invRef.current,
-        cursorRef.current.id,
-        cursorRef.current.count,
-        cursorRef.current.durability,
-      );
-      onUpdateInventory(res.nextSlots);
-      setCursorSync(null);
+  const flushItemsOnClose = useCallback(() => {
+    rightPaintDragRef.current = null;
+    pickupDragOriginRef.current = null;
+    const held = cursorRef.current;
+    const res = flushContainerItemsToInventory(invRef.current, held);
+    if (!res.changed) return;
+
+    setCursorSync(null);
+    invRef.current = res.nextInventory;
+    onUpdateInventory(res.nextInventory);
+    for (let i = 0; i < res.overflowDrops.length; i++) {
+      onDropItemToWorld?.(res.overflowDrops[i]);
     }
+  }, [onDropItemToWorld, onUpdateInventory, setCursorSync]);
+
+  flushRef.current = flushItemsOnClose;
+
+  useEffect(() => {
+    onRegisterCloseFlush?.(flushItemsOnClose);
+    return () => onRegisterCloseFlush?.(null);
+  }, [flushItemsOnClose, onRegisterCloseFlush]);
+
+  // Safety net: always refund cursor item if FurnaceModal unmounts unexpectedly
+  useEffect(() => {
+    return () => {
+      flushRef.current();
+    };
+  }, []);
+
+  const handleSafeClose = () => {
+    flushItemsOnClose();
     onUiClick();
     onClose();
   };
 
-  const cloneFurnace = (): FurnaceState => ({
-    input: furnace.input ? { ...furnace.input } : null,
-    fuel: furnace.fuel ? { ...furnace.fuel } : null,
-    output: furnace.output ? { ...furnace.output } : null,
-    burnTime: furnace.burnTime,
-    burnDuration: furnace.burnDuration,
-    smeltProgress: furnace.smeltProgress,
-  });
+  const cloneFurnace = (): FurnaceState => {
+    const f = furnaceRef.current;
+    return {
+      input: f.input ? { ...f.input } : null,
+      fuel: f.fuel ? { ...f.fuel } : null,
+      output: f.output ? { ...f.output } : null,
+      burnTime: f.burnTime,
+      burnDuration: f.burnDuration,
+      smeltProgress: f.smeltProgress,
+    };
+  };
 
   const placeOneInInventory = useCallback(
     (index: number): boolean => {
       const held = cursorRef.current;
       if (!held || held.count <= 0) return false;
-      const list = invRef.current;
-      const target = list[index];
-      const maxStack = getItemMaxStack(held.id);
-      if (target && (target.id !== held.id || maxStack <= 1 || target.count >= maxStack)) {
-        return false;
-      }
-      const next = list.map((s) => (s ? { ...s } : null));
-      if (!next[index]) next[index] = { ...held, count: 1 };
-      else next[index]!.count += 1;
-      const rem = held.count - 1;
-      setCursorSync(rem > 0 ? { ...held, count: rem } : null);
-      invRef.current = next;
-      onUpdateInventory(next);
+      const res = applySlotRightClick(invRef.current, index, held);
+      if (!res.changed) return false;
+      setCursorSync(res.nextCursor);
+      invRef.current = res.nextSlots;
+      onUpdateInventory(res.nextSlots);
       onUiClick();
       return true;
     },
@@ -107,44 +146,77 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
   );
 
   const placeOrSwapInInventory = useCallback(
-    (index: number) => {
+    (index: number): boolean => {
       const held = cursorRef.current;
-      if (!held) return;
-      const next = invRef.current.map((s) => (s ? { ...s } : null));
-      const target = next[index];
-      const maxStack = getItemMaxStack(held.id);
-
-      if (!target) {
-        next[index] = { ...held };
-        setCursorSync(null);
-      } else if (target.id === held.id && maxStack > 1 && target.count < maxStack) {
-        const add = Math.min(held.count, maxStack - target.count);
-        target.count += add;
-        const rem = held.count - add;
-        setCursorSync(rem > 0 ? { ...held, count: rem } : null);
-      } else {
-        const swapped = { ...target };
-        next[index] = { ...held };
-        setCursorSync(swapped);
-      }
-      invRef.current = next;
-      onUpdateInventory(next);
+      if (!held) return false;
+      const res = applySlotLeftClick(invRef.current, index, held);
+      if (!res.changed) return false;
+      setCursorSync(res.nextCursor);
+      invRef.current = res.nextSlots;
+      onUpdateInventory(res.nextSlots);
       onUiClick();
+      return true;
     },
     [onUiClick, onUpdateInventory, setCursorSync],
   );
 
   useEffect(() => {
     const onUp = () => {
-      const drag = dragRef.current;
-      dragRef.current = null;
-      if (drag && drag.button === 0 && !drag.movedToOtherSlot && cursorRef.current) {
-        placeOrSwapInInventory(drag.startIndex);
-      }
+      rightPaintDragRef.current = null;
+      pickupDragOriginRef.current = null;
     };
     window.addEventListener('mouseup', onUp);
     return () => window.removeEventListener('mouseup', onUp);
-  }, [placeOrSwapInInventory]);
+  }, []);
+
+  useEffect(() => {
+    const onHotbarSwap = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (!e.code.startsWith('Digit')) return;
+      const num = Number(e.code.replace('Digit', ''));
+      if (num < 1 || num > 9) return;
+      const hovered = hoveredSlotRef.current;
+      if (!hovered) return;
+      const hbIdx = num - 1;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (hovered.type === 'inventory') {
+        const nextInv = swapSlots(invRef.current, hovered.index, hbIdx);
+        if (nextInv !== invRef.current) {
+          invRef.current = nextInv;
+          onUpdateInventory(nextInv);
+          onUiClick();
+        }
+      } else if (hovered.key === 'input' || hovered.key === 'fuel') {
+        const nextInv = invRef.current.map((s) => (s ? { ...s } : null));
+        const hbItem = nextInv[hbIdx];
+        if (hovered.key === 'fuel' && hbItem && getFuelBurnTime(hbItem.id) <= 0) {
+          return;
+        }
+        const curF = furnaceRef.current;
+        const nextF: FurnaceState = {
+          input: curF.input ? { ...curF.input } : null,
+          fuel: curF.fuel ? { ...curF.fuel } : null,
+          output: curF.output ? { ...curF.output } : null,
+          burnTime: curF.burnTime,
+          burnDuration: curF.burnDuration,
+          smeltProgress: curF.smeltProgress,
+        };
+        const slotVal = nextF[hovered.key];
+        nextF[hovered.key] = hbItem ? { ...hbItem } : null;
+        nextInv[hbIdx] = slotVal ? { ...slotVal } : null;
+        invRef.current = nextInv;
+        onUpdateInventory(nextInv);
+        onUpdateFurnace(pos, nextF);
+        onUiClick();
+      }
+    };
+    window.addEventListener('keydown', onHotbarSwap);
+    return () => window.removeEventListener('keydown', onHotbarSwap);
+  }, [onUiClick, onUpdateFurnace, onUpdateInventory, pos]);
 
   const handleFurnaceSlot = (
     e: React.MouseEvent,
@@ -159,6 +231,18 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
     const nextF = cloneFurnace();
     const target = nextF[slotKey];
     const held = cursorRef.current;
+
+    if (e.shiftKey && !held && target) {
+      const res = addItemToSlots(invRef.current, target.id, target.count, target.durability);
+      if (res.remaining < target.count) {
+        invRef.current = res.nextSlots;
+        onUpdateInventory(res.nextSlots);
+        nextF[slotKey] = res.remaining > 0 ? { ...target, count: res.remaining } : null;
+        onUpdateFurnace(pos, nextF);
+        onUiClick();
+      }
+      return;
+    }
 
     if (slotKey === 'output') {
       if (!target) return;
@@ -194,8 +278,13 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
       } else {
         setCursorSync({ ...target });
         nextF[slotKey] = null;
+        if (!isRightClick) {
+          pickupDragOriginRef.current = { type: 'furnace', key: slotKey };
+        }
       }
     } else {
+      pickupDragOriginRef.current = null;
+      rightPaintDragRef.current = null;
       if (slotKey === 'fuel' && getFuelBurnTime(held.id) <= 0) return;
 
       const maxStack = getItemMaxStack(held.id);
@@ -229,6 +318,25 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
     onUpdateFurnace(pos, nextF);
   };
 
+  const handleFurnaceSlotMouseUp = (
+    e: React.MouseEvent,
+    slotKey: 'input' | 'fuel' | 'output',
+  ) => {
+    e.stopPropagation();
+    const origin = pickupDragOriginRef.current;
+    pickupDragOriginRef.current = null;
+    rightPaintDragRef.current = null;
+    if (
+      e.button === 0 &&
+      slotKey !== 'output' &&
+      origin &&
+      cursorRef.current &&
+      (origin.type !== 'furnace' || origin.key !== slotKey)
+    ) {
+      handleFurnaceSlot(e, slotKey);
+    }
+  };
+
   const handleInventoryMouseDown = (e: React.MouseEvent, index: number) => {
     e.preventDefault();
     e.stopPropagation();
@@ -241,72 +349,122 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
     const list = invRef.current;
     const target = list[index];
 
-    if (!held) {
-      if (!target) return;
-      const next = list.map((s) => (s ? { ...s } : null));
-      if (isRight && target.count > 1) {
-        const take = Math.ceil(target.count / 2);
-        setCursorSync({ ...target, count: take });
-        next[index]!.count -= take;
-        if (next[index]!.count <= 0) next[index] = null;
-      } else {
-        setCursorSync({ ...target });
-        next[index] = null;
+    if (e.shiftKey && !held && target) {
+      const nextF = cloneFurnace();
+      const nextInv = list.map((s) => (s ? { ...s } : null));
+      let movedToFurnace = false;
+
+      if (getSmeltResult(target.id) !== null) {
+        if (!nextF.input) {
+          nextF.input = { ...target };
+          nextInv[index] = null;
+          movedToFurnace = true;
+        } else if (nextF.input.id === target.id) {
+          const maxStack = getItemMaxStack(target.id);
+          const add = Math.min(target.count, maxStack - nextF.input.count);
+          if (add > 0) {
+            nextF.input.count += add;
+            const rem = target.count - add;
+            nextInv[index] = rem > 0 ? { ...target, count: rem } : null;
+            movedToFurnace = true;
+          }
+        }
+      } else if (getFuelBurnTime(target.id) > 0) {
+        if (!nextF.fuel) {
+          nextF.fuel = { ...target };
+          nextInv[index] = null;
+          movedToFurnace = true;
+        } else if (nextF.fuel.id === target.id) {
+          const maxStack = getItemMaxStack(target.id);
+          const add = Math.min(target.count, maxStack - nextF.fuel.count);
+          if (add > 0) {
+            nextF.fuel.count += add;
+            const rem = target.count - add;
+            nextInv[index] = rem > 0 ? { ...target, count: rem } : null;
+            movedToFurnace = true;
+          }
+        }
       }
-      invRef.current = next;
-      onUpdateInventory(next);
+
+      if (movedToFurnace) {
+        invRef.current = nextInv;
+        onUpdateInventory(nextInv);
+        onUpdateFurnace(pos, nextF);
+        onUiClick();
+        return;
+      }
+
+      const transferred = quickTransferSlot(list, index, 0, 9, 9, 36);
+      if (transferred !== list) {
+        invRef.current = transferred;
+        onUpdateInventory(transferred);
+        onUiClick();
+      }
+      return;
+    }
+
+    if (!held) {
+      const res = isRight
+        ? applySlotRightClick(list, index, null)
+        : applySlotLeftClick(list, index, null);
+      if (!res.changed) return;
+      setCursorSync(res.nextCursor);
+      invRef.current = res.nextSlots;
+      onUpdateInventory(res.nextSlots);
+      if (isLeft && res.nextCursor) {
+        pickupDragOriginRef.current = { type: 'inventory', index };
+      }
       onUiClick();
       return;
     }
 
     if (isRight) {
+      // Right-click places exactly 1 item and starts right-drag 1-by-1 distribution
+      pickupDragOriginRef.current = null;
       placeOneInInventory(index);
-      dragRef.current = {
-        button: 2,
-        startIndex: index,
-        movedToOtherSlot: false,
-        visited: new Set<number>([index]),
-      };
+      rightPaintDragRef.current = { visited: new Set<number>([index]) };
       return;
     }
 
-    const maxStack = getItemMaxStack(held.id);
-    const compatible = !target || (target.id === held.id && maxStack > 1 && target.count < maxStack);
-    if (!compatible) {
-      placeOrSwapInInventory(index);
-      return;
-    }
-
-    dragRef.current = {
-      button: 0,
-      startIndex: index,
-      movedToOtherSlot: false,
-      visited: new Set<number>(),
-    };
+    // Left-click while holding a stack IMMEDIATELY deposits the entire stack (or merges/swaps)
+    pickupDragOriginRef.current = null;
+    rightPaintDragRef.current = null;
+    placeOrSwapInInventory(index);
   };
 
-  const handleInventoryMouseEnter = (index: number, slot: InventorySlot | null) => {
-    setHoveredId(slot ? slot.id : null);
-    const drag = dragRef.current;
-    if (!drag || !cursorRef.current) return;
-    if (drag.visited.has(index)) return;
+  const handleInventoryMouseUp = (e: React.MouseEvent, index: number) => {
+    e.stopPropagation();
+    const origin = pickupDragOriginRef.current;
+    pickupDragOriginRef.current = null;
+    rightPaintDragRef.current = null;
 
-    if (drag.button === 2) {
-      drag.visited.add(index);
-      placeOneInInventory(index);
-    } else if (drag.button === 0) {
-      if (!drag.movedToOtherSlot && index !== drag.startIndex) {
-        drag.movedToOtherSlot = true;
-        if (!drag.visited.has(drag.startIndex)) {
-          drag.visited.add(drag.startIndex);
-          placeOneInInventory(drag.startIndex);
-        }
-      }
-      if (drag.movedToOtherSlot && cursorRef.current) {
-        drag.visited.add(index);
-        placeOneInInventory(index);
-      }
+    if (
+      e.button === 0 &&
+      origin &&
+      cursorRef.current &&
+      (origin.type !== 'inventory' || origin.index !== index)
+    ) {
+      placeOrSwapInInventory(index);
     }
+  };
+
+  const handleInventoryMouseEnter = (
+    e: React.MouseEvent,
+    index: number,
+    slot: InventorySlot | null,
+  ) => {
+    hoveredSlotRef.current = { type: 'inventory', index };
+    setHoveredId(slot ? slot.id : null);
+    const paintDrag = rightPaintDragRef.current;
+    if (!paintDrag || !cursorRef.current) return;
+
+    if ((e.buttons & 2) === 0) {
+      rightPaintDragRef.current = null;
+      return;
+    }
+    if (paintDrag.visited.has(index)) return;
+    paintDrag.visited.add(index);
+    placeOneInInventory(index);
   };
 
   /** One-click helper to load a smeltable ore/item and coal/wood fuel from inventory */
@@ -345,7 +503,8 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
     slot: InventorySlot | null,
     key: string,
     onMouseDown: (e: React.MouseEvent) => void,
-    onMouseEnter: () => void,
+    onMouseUp: (e: React.MouseEvent) => void,
+    onMouseEnter: (e: React.MouseEvent) => void,
     testId?: string,
     sizeClass = 'w-10 h-10 sm:w-11 sm:h-11',
   ) => {
@@ -362,8 +521,12 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
         type="button"
         data-testid={testId}
         onMouseDown={onMouseDown}
+        onMouseUp={onMouseUp}
         onMouseEnter={onMouseEnter}
-        onMouseLeave={() => setHoveredId(null)}
+        onMouseLeave={() => {
+          hoveredSlotRef.current = null;
+          setHoveredId(null);
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -412,8 +575,30 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
       onMouseDown={(e) => {
         e.stopPropagation();
         setCursorPos({ x: e.clientX, y: e.clientY });
+        if (e.target === e.currentTarget && cursorRef.current) {
+          e.preventDefault();
+          if (e.button === 0 || e.button === 2) {
+            const res = applyOutsideInventoryDrop(cursorRef.current, e.button);
+            if (res.dropped) {
+              setCursorSync(res.nextCursor);
+              onDropItemToWorld?.(res.dropped);
+            }
+          }
+        }
       }}
-      onMouseUp={(e) => e.stopPropagation()}
+      onMouseUp={(e) => {
+        e.stopPropagation();
+        const origin = pickupDragOriginRef.current;
+        pickupDragOriginRef.current = null;
+        rightPaintDragRef.current = null;
+        if (e.target === e.currentTarget && origin && cursorRef.current && e.button === 0) {
+          const res = applyOutsideInventoryDrop(cursorRef.current, 0);
+          if (res.dropped) {
+            setCursorSync(res.nextCursor);
+            onDropItemToWorld?.(res.dropped);
+          }
+        }
+      }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -464,7 +649,11 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
                   furnace.input,
                   'furnace-input',
                   (e) => handleFurnaceSlot(e, 'input'),
-                  () => setHoveredId(furnace.input ? furnace.input.id : null),
+                  (e) => handleFurnaceSlotMouseUp(e, 'input'),
+                  () => {
+                    hoveredSlotRef.current = { type: 'furnace', key: 'input' };
+                    setHoveredId(furnace.input ? furnace.input.id : null);
+                  },
                   'furnace-input',
                   'w-12 h-12',
                 )}
@@ -488,7 +677,11 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
                   furnace.fuel,
                   'furnace-fuel',
                   (e) => handleFurnaceSlot(e, 'fuel'),
-                  () => setHoveredId(furnace.fuel ? furnace.fuel.id : null),
+                  (e) => handleFurnaceSlotMouseUp(e, 'fuel'),
+                  () => {
+                    hoveredSlotRef.current = { type: 'furnace', key: 'fuel' };
+                    setHoveredId(furnace.fuel ? furnace.fuel.id : null);
+                  },
                   'furnace-fuel',
                   'w-12 h-12',
                 )}
@@ -519,7 +712,11 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
                 furnace.output,
                 'furnace-output',
                 (e) => handleFurnaceSlot(e, 'output'),
-                () => setHoveredId(furnace.output ? furnace.output.id : null),
+                (e) => handleFurnaceSlotMouseUp(e, 'output'),
+                () => {
+                  hoveredSlotRef.current = { type: 'furnace', key: 'output' };
+                  setHoveredId(furnace.output ? furnace.output.id : null);
+                },
                 'furnace-output',
                 'w-14 h-14',
               )}
@@ -560,7 +757,8 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
                 slot,
                 `f-inv-${idx + 9}`,
                 (e) => handleInventoryMouseDown(e, idx + 9),
-                () => handleInventoryMouseEnter(idx + 9, slot),
+                (e) => handleInventoryMouseUp(e, idx + 9),
+                (e) => handleInventoryMouseEnter(e, idx + 9, slot),
               ),
             )}
           </div>
@@ -577,7 +775,8 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
                 slot,
                 `f-hb-${idx}`,
                 (e) => handleInventoryMouseDown(e, idx),
-                () => handleInventoryMouseEnter(idx, slot),
+                (e) => handleInventoryMouseUp(e, idx),
+                (e) => handleInventoryMouseEnter(e, idx, slot),
               ),
             )}
           </div>
@@ -588,21 +787,23 @@ export const FurnaceModal: React.FC<FurnaceModalProps> = ({
       {cursorItem && cursorPos && blockIcons[cursorItem.id] && (
         <div
           data-testid="floating-cursor-item"
-          className="fixed z-50 pointer-events-none flex items-center justify-center w-11 h-11"
+          className="fixed z-50 pointer-events-none select-none flex items-center justify-center w-11 h-11"
           style={{
             left: `${cursorPos.x}px`,
             top: `${cursorPos.y}px`,
             transform: 'translate(-50%, -50%)',
+            pointerEvents: 'none',
+            userSelect: 'none',
           }}
         >
           <img
             src={blockIcons[cursorItem.id]}
             alt={getBlockDef(cursorItem.id).name}
-            className="w-9 h-9 pixelated drop-shadow-[0_4px_6px_rgba(0,0,0,0.85)]"
+            className="w-9 h-9 pixelated pointer-events-none select-none drop-shadow-[0_4px_6px_rgba(0,0,0,0.85)]"
             draggable={false}
           />
           {cursorItem.count > 1 && (
-            <span className="absolute bottom-0 right-0.5 text-xs font-bold text-white mc-text-shadow tabular-nums leading-none">
+            <span className="absolute bottom-0 right-0.5 text-xs font-bold text-white mc-text-shadow tabular-nums leading-none pointer-events-none select-none">
               {cursorItem.count}
             </span>
           )}

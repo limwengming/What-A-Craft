@@ -189,6 +189,68 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     output: createItemSlot(BlockId.IronShovel, 1),
   },
 
+  // 3x3 Axes (Wood, Stone, Iron — left and mirrored shapes)
+  {
+    id: 'wood_axe',
+    name: 'Wooden Axe',
+    pattern: [
+      [BlockId.OakPlanks, BlockId.OakPlanks],
+      [BlockId.OakPlanks, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.WoodAxe, 1),
+  },
+  {
+    id: 'wood_axe_mirror',
+    name: 'Wooden Axe (Alt)',
+    pattern: [
+      [BlockId.OakPlanks, BlockId.OakPlanks],
+      [BlockId.Stick, BlockId.OakPlanks],
+      [BlockId.Stick, null],
+    ],
+    output: createItemSlot(BlockId.WoodAxe, 1),
+  },
+  {
+    id: 'stone_axe',
+    name: 'Stone Axe',
+    pattern: [
+      [BlockId.Cobblestone, BlockId.Cobblestone],
+      [BlockId.Cobblestone, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.StoneAxe, 1),
+  },
+  {
+    id: 'stone_axe_mirror',
+    name: 'Stone Axe (Alt)',
+    pattern: [
+      [BlockId.Cobblestone, BlockId.Cobblestone],
+      [BlockId.Stick, BlockId.Cobblestone],
+      [BlockId.Stick, null],
+    ],
+    output: createItemSlot(BlockId.StoneAxe, 1),
+  },
+  {
+    id: 'iron_axe',
+    name: 'Iron Axe',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.IronIngot, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.IronAxe, 1),
+  },
+  {
+    id: 'iron_axe_mirror',
+    name: 'Iron Axe (Alt)',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.Stick, BlockId.IronIngot],
+      [BlockId.Stick, null],
+    ],
+    output: createItemSlot(BlockId.IronAxe, 1),
+  },
+
   // Redstone & Building
   {
     id: 'redstone_lamp',
@@ -435,13 +497,285 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     ],
     output: { id: BlockId.Lantern, count: 1 },
   },
+  // Survival Armory & Ranged Combat
+  {
+    id: 'bow',
+    name: 'Bow',
+    pattern: [
+      [null, BlockId.Stick, BlockId.String],
+      [BlockId.Stick, null, BlockId.String],
+      [null, BlockId.Stick, BlockId.String],
+    ],
+    output: createItemSlot(BlockId.Bow, 1),
+  },
+  {
+    id: 'arrows_feather',
+    name: 'Arrows',
+    pattern: [[BlockId.Cobblestone], [BlockId.Stick], [BlockId.Feather]],
+    output: { id: BlockId.Arrow, count: 4 },
+  },
+  {
+    id: 'arrows_iron',
+    name: 'Arrows (Iron-Tipped)',
+    pattern: [[BlockId.IronIngot], [BlockId.Stick], [BlockId.Stick]],
+    output: { id: BlockId.Arrow, count: 4 },
+  },
+  {
+    id: 'shield',
+    name: 'Shield',
+    pattern: [
+      [BlockId.OakPlanks, BlockId.IronIngot, BlockId.OakPlanks],
+      [BlockId.OakPlanks, BlockId.OakPlanks, BlockId.OakPlanks],
+      [null, BlockId.OakPlanks, null],
+    ],
+    output: createItemSlot(BlockId.Shield, 1),
+  },
+  {
+    id: 'bread_grass',
+    name: 'Bread',
+    pattern: [[BlockId.TallGrass, BlockId.TallGrass, BlockId.TallGrass]],
+    output: { id: BlockId.Bread, count: 1 },
+  },
+  {
+    id: 'bread_cane',
+    name: 'Bread (Cane)',
+    pattern: [[BlockId.SugarCane, BlockId.SugarCane, BlockId.SugarCane]],
+    output: { id: BlockId.Bread, count: 1 },
+  },
+  {
+    id: 'tnt_gunpowder',
+    name: 'TNT (Gunpowder)',
+    pattern: [
+      [BlockId.Gunpowder, BlockId.Sand, BlockId.Gunpowder],
+      [BlockId.Sand, BlockId.Gunpowder, BlockId.Sand],
+      [BlockId.Gunpowder, BlockId.Sand, BlockId.Gunpowder],
+    ],
+    output: { id: BlockId.TNT, count: 1 },
+  },
+  {
+    id: 'wool_from_string',
+    name: 'White Wool (String)',
+    pattern: [
+      [BlockId.String, BlockId.String],
+      [BlockId.String, BlockId.String],
+    ],
+    output: { id: BlockId.Wool, count: 1 },
+  },
+  // Leather, Iron & Diamond Armor Sets
+  {
+    id: 'leather_helmet',
+    name: 'Leather Cap',
+    pattern: [
+      [BlockId.Leather, BlockId.Leather, BlockId.Leather],
+      [BlockId.Leather, null, BlockId.Leather],
+    ],
+    output: createItemSlot(BlockId.LeatherHelmet, 1),
+  },
+  {
+    id: 'leather_chestplate',
+    name: 'Leather Tunic',
+    pattern: [
+      [BlockId.Leather, null, BlockId.Leather],
+      [BlockId.Leather, BlockId.Leather, BlockId.Leather],
+      [BlockId.Leather, BlockId.Leather, BlockId.Leather],
+    ],
+    output: createItemSlot(BlockId.LeatherChestplate, 1),
+  },
+  {
+    id: 'leather_leggings',
+    name: 'Leather Pants',
+    pattern: [
+      [BlockId.Leather, BlockId.Leather, BlockId.Leather],
+      [BlockId.Leather, null, BlockId.Leather],
+      [BlockId.Leather, null, BlockId.Leather],
+    ],
+    output: createItemSlot(BlockId.LeatherLeggings, 1),
+  },
+  {
+    id: 'leather_boots',
+    name: 'Leather Boots',
+    pattern: [
+      [BlockId.Leather, null, BlockId.Leather],
+      [BlockId.Leather, null, BlockId.Leather],
+    ],
+    output: createItemSlot(BlockId.LeatherBoots, 1),
+  },
+  {
+    id: 'iron_helmet',
+    name: 'Iron Helmet',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+    ],
+    output: createItemSlot(BlockId.IronHelmet, 1),
+  },
+  {
+    id: 'iron_chestplate',
+    name: 'Iron Chestplate',
+    pattern: [
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+    ],
+    output: createItemSlot(BlockId.IronChestplate, 1),
+  },
+  {
+    id: 'iron_leggings',
+    name: 'Iron Leggings',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot, BlockId.IronIngot],
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+    ],
+    output: createItemSlot(BlockId.IronLeggings, 1),
+  },
+  {
+    id: 'iron_boots',
+    name: 'Iron Boots',
+    pattern: [
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+    ],
+    output: createItemSlot(BlockId.IronBoots, 1),
+  },
+  {
+    id: 'diamond_helmet',
+    name: 'Diamond Helmet',
+    pattern: [
+      [BlockId.Diamond, BlockId.Diamond, BlockId.Diamond],
+      [BlockId.Diamond, null, BlockId.Diamond],
+    ],
+    output: createItemSlot(BlockId.DiamondHelmet, 1),
+  },
+  {
+    id: 'diamond_chestplate',
+    name: 'Diamond Chestplate',
+    pattern: [
+      [BlockId.Diamond, null, BlockId.Diamond],
+      [BlockId.Diamond, BlockId.Diamond, BlockId.Diamond],
+      [BlockId.Diamond, BlockId.Diamond, BlockId.Diamond],
+    ],
+    output: createItemSlot(BlockId.DiamondChestplate, 1),
+  },
+  {
+    id: 'diamond_leggings',
+    name: 'Diamond Leggings',
+    pattern: [
+      [BlockId.Diamond, BlockId.Diamond, BlockId.Diamond],
+      [BlockId.Diamond, null, BlockId.Diamond],
+      [BlockId.Diamond, null, BlockId.Diamond],
+    ],
+    output: createItemSlot(BlockId.DiamondLeggings, 1),
+  },
+  {
+    id: 'diamond_boots',
+    name: 'Diamond Boots',
+    pattern: [
+      [BlockId.Diamond, null, BlockId.Diamond],
+      [BlockId.Diamond, null, BlockId.Diamond],
+    ],
+    output: createItemSlot(BlockId.DiamondBoots, 1),
+  },
+  // Endgame, Enchanting, Farming & Fluid Tools
+  {
+    id: 'book',
+    name: 'Book',
+    shapeless: true,
+    pattern: [[BlockId.SugarCane, BlockId.SugarCane, BlockId.SugarCane, BlockId.Leather]],
+    output: { id: BlockId.Book, count: 1 },
+  },
+  {
+    id: 'enchanting_table',
+    name: 'Enchanting Table',
+    pattern: [
+      [null, BlockId.Book, null],
+      [BlockId.Diamond, BlockId.Obsidian, BlockId.Diamond],
+      [BlockId.Obsidian, BlockId.Obsidian, BlockId.Obsidian],
+    ],
+    output: { id: BlockId.EnchantingTable, count: 1 },
+  },
+  {
+    id: 'flint_and_steel',
+    name: 'Flint and Steel',
+    shapeless: true,
+    pattern: [[BlockId.IronIngot, BlockId.Gravel]],
+    output: createItemSlot(BlockId.FlintAndSteel, 1),
+  },
+  {
+    id: 'eye_of_ender',
+    name: 'Eye of Ender',
+    shapeless: true,
+    pattern: [[BlockId.EnderPearl, BlockId.Glowstone]],
+    output: { id: BlockId.EyeOfEnder, count: 1 },
+  },
+  {
+    id: 'eye_of_ender_coal',
+    name: 'Eye of Ender (Ember)',
+    shapeless: true,
+    pattern: [[BlockId.EnderPearl, BlockId.Coal]],
+    output: { id: BlockId.EyeOfEnder, count: 1 },
+  },
+  {
+    id: 'end_portal_frame',
+    name: 'End Portal Frame',
+    pattern: [
+      [BlockId.Obsidian, BlockId.EyeOfEnder, BlockId.Obsidian],
+      [BlockId.StoneBricks, BlockId.StoneBricks, BlockId.StoneBricks],
+    ],
+    output: { id: BlockId.EndPortalFrame, count: 3 },
+  },
+  {
+    id: 'bread_wheat',
+    name: 'Bread (Wheat)',
+    pattern: [[BlockId.Wheat, BlockId.Wheat, BlockId.Wheat]],
+    output: { id: BlockId.Bread, count: 1 },
+  },
+  {
+    id: 'wood_hoe',
+    name: 'Wooden Hoe',
+    pattern: [
+      [BlockId.OakPlanks, BlockId.OakPlanks],
+      [null, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.WoodHoe, 1),
+  },
+  {
+    id: 'stone_hoe',
+    name: 'Stone Hoe',
+    pattern: [
+      [BlockId.Cobblestone, BlockId.Cobblestone],
+      [null, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.StoneHoe, 1),
+  },
+  {
+    id: 'iron_hoe',
+    name: 'Iron Hoe',
+    pattern: [
+      [BlockId.IronIngot, BlockId.IronIngot],
+      [null, BlockId.Stick],
+      [null, BlockId.Stick],
+    ],
+    output: createItemSlot(BlockId.IronHoe, 1),
+  },
+  {
+    id: 'bucket',
+    name: 'Bucket',
+    pattern: [
+      [BlockId.IronIngot, null, BlockId.IronIngot],
+      [null, BlockId.IronIngot, null],
+    ],
+    output: { id: BlockId.Bucket, count: 1 },
+  },
 ];
 
 // ============================================================================
 // Furnace Smelting System (Pure & Unit-Testable)
 // ============================================================================
 
-export const SMELT_DURATION_SEC = 3.5;
+export const SMELT_DURATION_SEC = 10.0;
 
 export interface FurnaceState {
   input: InventorySlot | null;
@@ -474,6 +808,10 @@ export function getSmeltResult(inputId: BlockId): BlockId | null {
       return BlockId.Glass;
     case BlockId.RawPorkchop:
       return BlockId.CookedPorkchop;
+    case BlockId.RawBeef:
+      return BlockId.CookedBeef;
+    case BlockId.RawChicken:
+      return BlockId.CookedChicken;
     case BlockId.OakLog:
       return BlockId.Coal;
     default:
@@ -485,15 +823,20 @@ export function getFuelBurnTime(fuelId: BlockId): number {
   switch (fuelId) {
     case BlockId.Coal:
     case BlockId.CoalOre:
-      return SMELT_DURATION_SEC * 8; // Smelts 8 items
+      return SMELT_DURATION_SEC * 8; // Smelts 8 items (80s)
     case BlockId.OakLog:
-      return SMELT_DURATION_SEC * 3; // Smelts 3 items
     case BlockId.OakPlanks:
     case BlockId.BirchPlanks:
     case BlockId.SprucePlanks:
-      return SMELT_DURATION_SEC * 2; // Smelts 2 items
+    case BlockId.Bookshelf:
+    case BlockId.CraftingTable:
+    case BlockId.Chest:
+      return SMELT_DURATION_SEC * 1.5; // Smelts 1.5 items (15s)
     case BlockId.Stick:
-      return SMELT_DURATION_SEC * 1; // Smelts 1 item
+    case BlockId.OakSlab:
+    case BlockId.Ladder:
+    case BlockId.OakFence:
+      return SMELT_DURATION_SEC * 0.5; // Smelts 0.5 items (5s)
     default:
       return 0;
   }
@@ -532,7 +875,7 @@ export function stepFurnace(
 
   if (state.burnTime > 0 && canOutput && outId !== null && state.input) {
     state.smeltProgress += dt;
-    if (state.smeltProgress >= SMELT_DURATION_SEC) {
+    if (state.smeltProgress >= SMELT_DURATION_SEC - 1e-6) {
       state.smeltProgress = 0;
       state.input.count -= 1;
       if (state.input.count <= 0) state.input = null;
@@ -683,7 +1026,9 @@ export function damageToolInSlot(
   const def = getBlockDef(current.id);
   if (!def.maxDurability) return { nextSlots: slots, broke: false, toolName: null };
 
-  const next = slots.map((s) => (s ? { ...s } : null));
+  const next = slots.map((s) =>
+    s ? { ...s, ...(s.enchantments ? { enchantments: s.enchantments.map((e) => ({ ...e })) } : {}) } : null,
+  );
   const slot = next[index]!;
   const remaining = (slot.durability ?? def.maxDurability) - amount;
   if (remaining <= 0) {
@@ -692,6 +1037,40 @@ export function damageToolInSlot(
   }
   slot.durability = remaining;
   return { nextSlots: next, broke: false, toolName: def.name };
+}
+
+/**
+ * Reduces durability on every equipped armor piece when taking physical damage.
+ */
+export function damageArmorSlots(
+  armorSlots: ReadonlyArray<InventorySlot | null>,
+  amount = 1,
+): { nextArmor: Array<InventorySlot | null>; brokeNames: string[]; changed: boolean } {
+  if (amount <= 0) {
+    return {
+      nextArmor: armorSlots.map((s) =>
+        s ? { ...s, ...(s.enchantments ? { enchantments: s.enchantments.map((e) => ({ ...e })) } : {}) } : null,
+      ),
+      brokeNames: [],
+      changed: false,
+    };
+  }
+  let changed = false;
+  const brokeNames: string[] = [];
+  const nextArmor = armorSlots.map((slot) => {
+    if (!slot || slot.count <= 0) return null;
+    const def = getBlockDef(slot.id);
+    const clonedEnch = slot.enchantments ? { enchantments: slot.enchantments.map((e) => ({ ...e })) } : {};
+    if (!def.maxDurability || !def.armorSlot) return { ...slot, ...clonedEnch };
+    changed = true;
+    const rem = (slot.durability ?? def.maxDurability) - amount;
+    if (rem <= 0) {
+      brokeNames.push(def.name);
+      return null;
+    }
+    return { ...slot, ...clonedEnch, durability: rem };
+  });
+  return { nextArmor, brokeNames, changed };
 }
 
 export function countItemInSlots(slots: Array<InventorySlot | null>, id: BlockId): number {

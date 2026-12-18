@@ -1,15 +1,36 @@
-import { GameMode } from './blocks';
+import { Difficulty, GameMode, InventorySlot, normalizeDifficulty } from './blocks';
 import { RemotePlayerSnapshot } from './remotePlayers';
+import { normalizeWorldType, WorldType } from './world';
 
 export interface MpRoomInfo {
   id: string;
   name: string;
   seed: string;
+  worldType: WorldType;
   gameMode: GameMode;
+  difficulty: Difficulty;
+  isPrivate: boolean;
   playerCount: number;
   maxPlayers: number;
   createdAt: number;
+  lastSavedAt?: number;
   pingMs?: number;
+}
+
+export interface MpSavedWorldInfo {
+  id: string;
+  name: string;
+  seed: string;
+  worldType: WorldType;
+  gameMode: GameMode;
+  difficulty: Difficulty;
+  isPrivate: boolean;
+  playerCount: number;
+  maxPlayers: number;
+  modifiedBlocks: number;
+  createdAt: number;
+  lastSavedAt: number;
+  status: 'active' | 'asleep';
 }
 
 export interface MpBlockEdit {
@@ -30,6 +51,20 @@ export interface MpChatMessage {
   timestamp: number;
 }
 
+export type MpWeatherKind = 'clear' | 'rain';
+export type MpMobTuple = [
+  id: number,
+  kindCode: number,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  hp: number,
+  sheared: 0 | 1,
+  hurt: 0 | 1,
+  jumpOffset: number,
+];
+
 export interface MpJoinedPayload {
   playerId: string;
   playerName: string;
@@ -37,9 +72,18 @@ export interface MpJoinedPayload {
   roomId: string;
   roomName: string;
   seed: string;
+  worldType?: WorldType;
+  isPrivate?: boolean;
   gameMode: GameMode;
+  difficulty?: Difficulty;
   maxPlayers: number;
+  worldTime?: number;
+  weather?: MpWeatherKind;
+  mobs?: MpMobTuple[];
   deltas: Array<[string, number, number?, string?]>;
+  inventory?: Array<InventorySlot | null>;
+  armor?: Array<InventorySlot | null>;
+  offhand?: InventorySlot | null;
   players: RemotePlayerSnapshot[];
 }
 
@@ -55,7 +99,13 @@ export interface MpSoundPayload {
 
 export interface MultiplayerClientHandlers {
   onStatusChange?: (connected: boolean, pingMs: number | null) => void;
-  onRoomList?: (rooms: MpRoomInfo[], adminConfigured: boolean, pingMs: number | null) => void;
+  onRoomList?: (
+    rooms: MpRoomInfo[],
+    adminConfigured: boolean,
+    pingMs: number | null,
+    savedWorlds?: MpSavedWorldInfo[],
+  ) => void;
+  onSavedWorldList?: (worlds: MpSavedWorldInfo[], adminConfigured: boolean) => void;
   onJoined?: (payload: MpJoinedPayload) => void;
   onPlayerJoined?: (player: RemotePlayerSnapshot) => void;
   onPlayerLeft?: (playerId: string, name: string) => void;
@@ -72,11 +122,35 @@ export interface MultiplayerClientHandlers {
   ) => void;
   onRemoteBlockEdits?: (edits: MpBlockEdit[]) => void;
   onWorldCleared?: (by: string) => void;
+  onWorldState?: (worldTime: number, weather: MpWeatherKind) => void;
+  onMobsSync?: (mobs: MpMobTuple[]) => void;
+  onMobKilled?: (payload: {
+    mobId: number;
+    killerId: string;
+    kind: string;
+    sheared: boolean;
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
+  onMobSheared?: (payload: { mobId: number; shearerId: string; x: number; y: number; z: number }) => void;
+  onPlayerHurt?: (payload: {
+    targetId: string;
+    attackerId: string;
+    damage: number;
+    dirX: number;
+    dirZ: number;
+  }) => void;
+  onGiveItem?: (itemId: number, count: number, by: string) => void;
+  onForceKill?: (by: string) => void;
   onRemoteSound?: (sound: MpSoundPayload) => void;
   onRemoteTntIgnite?: (x: number, y: number, z: number, fuse: number) => void;
   onChat?: (msg: MpChatMessage) => void;
   onTeleport?: (x: number, y: number, z: number, targetName: string) => void;
   onGameModeChanged?: (gameMode: GameMode) => void;
+  onDifficultyChanged?: (difficulty: Difficulty) => void;
+  onDragonState?: (hp: number, maxHp: number, defeated: boolean, destroyedCrystals?: number[]) => void;
+  onCrystalDestroyed?: (crystalIndex: number) => void;
   onKicked?: (reason: string) => void;
   onError?: (message: string) => void;
 }
@@ -110,9 +184,15 @@ export class MultiplayerClient {
   private lastPingSentMs = 0;
   private pingMs: number | null = null;
   private lastMoveTxMs = 0;
+  private lastInventoryTxMs = 0;
   private pendingCreateResolve: ((room: MpRoomInfo) => void) | null = null;
   private pendingCreateReject: ((err: Error) => void) | null = null;
   private pendingClaimResolve: ((res: { ok: boolean; message: string; adminConfigured: boolean }) => void) | null = null;
+  private pendingWakeResolve: ((res: { ok: boolean; room?: MpRoomInfo; message: string }) => void) | null = null;
+  private pendingExportResolve:
+    | ((res: { ok: boolean; filename?: string; data?: unknown; message: string }) => void)
+    | null = null;
+  private pendingDeleteResolve: ((res: { ok: boolean; message: string }) => void) | null = null;
 
   constructor(handlers: MultiplayerClientHandlers = {}, initialUrl?: string) {
     this.handlers = handlers;
@@ -272,6 +352,11 @@ export class MultiplayerClient {
     this.sendRaw({ type: 'list_rooms' });
   }
 
+  listSavedWorlds(): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'list_saved_worlds' });
+  }
+
   async claimAdmin(secret: string): Promise<{ ok: boolean; message: string; adminConfigured: boolean }> {
     await this.connect();
     return new Promise((resolve, reject) => {
@@ -289,8 +374,12 @@ export class MultiplayerClient {
   async createRoom(opts: {
     name: string;
     seed: string;
+    worldType?: WorldType;
     gameMode: GameMode;
+    difficulty?: Difficulty;
     maxPlayers: number;
+    isPrivate?: boolean;
+    joinPassword?: string;
     adminSecret: string;
   }): Promise<MpRoomInfo> {
     await this.connect();
@@ -301,8 +390,12 @@ export class MultiplayerClient {
         type: 'create_room',
         name: opts.name,
         seed: opts.seed,
+        worldType: opts.worldType ?? 'default',
         gameMode: opts.gameMode,
+        difficulty: normalizeDifficulty(opts.difficulty),
         maxPlayers: opts.maxPlayers,
+        isPrivate: Boolean(opts.isPrivate),
+        joinPassword: opts.isPrivate ? opts.joinPassword?.trim() : undefined,
         adminSecret: opts.adminSecret,
       });
       window.setTimeout(() => {
@@ -315,9 +408,73 @@ export class MultiplayerClient {
     });
   }
 
+  async wakeSavedWorld(
+    roomId: string,
+    adminSecret: string,
+  ): Promise<{ ok: boolean; room?: MpRoomInfo; message: string }> {
+    await this.connect();
+    return new Promise((resolve, reject) => {
+      this.pendingWakeResolve = resolve;
+      this.sendRaw({
+        type: 'wake_world',
+        roomId: roomId.trim().toUpperCase(),
+        adminSecret: adminSecret.trim(),
+      });
+      window.setTimeout(() => {
+        if (this.pendingWakeResolve === resolve) {
+          this.pendingWakeResolve = null;
+          reject(new Error('Wake world request timed out.'));
+        }
+      }, 6000);
+    });
+  }
+
+  async exportSavedWorld(
+    roomId: string,
+    adminSecret: string,
+  ): Promise<{ ok: boolean; filename?: string; data?: unknown; message: string }> {
+    await this.connect();
+    return new Promise((resolve, reject) => {
+      this.pendingExportResolve = resolve;
+      this.sendRaw({
+        type: 'export_world',
+        roomId: roomId.trim().toUpperCase(),
+        adminSecret: adminSecret.trim(),
+      });
+      window.setTimeout(() => {
+        if (this.pendingExportResolve === resolve) {
+          this.pendingExportResolve = null;
+          reject(new Error('Export backup request timed out.'));
+        }
+      }, 8000);
+    });
+  }
+
+  async deleteSavedWorld(
+    roomId: string,
+    adminSecret: string,
+  ): Promise<{ ok: boolean; message: string }> {
+    await this.connect();
+    return new Promise((resolve, reject) => {
+      this.pendingDeleteResolve = resolve;
+      this.sendRaw({
+        type: 'delete_world',
+        roomId: roomId.trim().toUpperCase(),
+        adminSecret: adminSecret.trim(),
+      });
+      window.setTimeout(() => {
+        if (this.pendingDeleteResolve === resolve) {
+          this.pendingDeleteResolve = null;
+          reject(new Error('Delete world request timed out.'));
+        }
+      }, 6000);
+    });
+  }
+
   async joinRoom(opts: {
     roomId: string;
     playerName: string;
+    joinPassword?: string;
     adminSecret?: string;
     wsUrl?: string;
   }): Promise<void> {
@@ -326,7 +483,35 @@ export class MultiplayerClient {
       type: 'join_room',
       roomId: opts.roomId.trim().toUpperCase(),
       playerName: opts.playerName,
+      joinPassword: opts.joinPassword?.trim() || undefined,
       adminSecret: opts.adminSecret?.trim() || undefined,
+    });
+  }
+
+  sendInventorySync(
+    slots: Array<InventorySlot | null>,
+    force = false,
+    armor?: Array<InventorySlot | null>,
+    offhand?: InventorySlot | null,
+  ): void {
+    if (!this.isConnected()) return;
+    const now = performance.now();
+    if (!force && now - this.lastInventoryTxMs < 400) return;
+    this.lastInventoryTxMs = now;
+    const serialize = (s: InventorySlot | null) =>
+      s
+        ? {
+            id: s.id,
+            count: s.count,
+            durability: s.durability,
+            enchantments: s.enchantments?.map((e) => ({ type: e.type, level: e.level })),
+          }
+        : null;
+    this.sendRaw({
+      type: 'inventory_sync',
+      slots: slots.slice(0, 36).map(serialize),
+      armor: armor ? armor.slice(0, 4).map(serialize) : undefined,
+      offhand: offhand !== undefined ? serialize(offhand) : undefined,
     });
   }
 
@@ -385,6 +570,41 @@ export class MultiplayerClient {
     this.sendRaw({ type: 'chat', text: trimmed });
   }
 
+  sendMobHit(mobId: number, damage: number, dirX: number, dirZ: number): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'mob_hit', mobId, damage, dirX, dirZ });
+  }
+
+  sendMobShear(mobId: number): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'mob_shear', mobId });
+  }
+
+  sendPlayerHit(targetId: string, damage: number, dirX: number, dirZ: number): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'player_hit', targetId, damage, dirX, dirZ });
+  }
+
+  sendSetDifficulty(difficulty: Difficulty): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'set_difficulty', difficulty: normalizeDifficulty(difficulty) });
+  }
+
+  sendDimensionChange(dimension: 'overworld' | 'nether' | 'end'): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'dimension_change', dimension });
+  }
+
+  sendDragonHit(damage: number): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'dragon_hit', damage });
+  }
+
+  sendCrystalDestroy(crystalIndex: number, wasHealingDragon: boolean): void {
+    if (!this.isConnected()) return;
+    this.sendRaw({ type: 'crystal_destroy', crystalIndex, wasHealingDragon });
+  }
+
   private handleServerMessage(raw: string): void {
     let msg: Record<string, unknown>;
     try {
@@ -404,9 +624,110 @@ export class MultiplayerClient {
         break;
       }
       case 'room_list': {
-        const rooms = Array.isArray(msg.rooms) ? (msg.rooms as MpRoomInfo[]) : [];
+        const rooms = Array.isArray(msg.rooms)
+          ? (msg.rooms as MpRoomInfo[]).map((r) => ({
+              ...r,
+              worldType: normalizeWorldType(r.worldType),
+              difficulty: normalizeDifficulty(r.difficulty),
+              isPrivate: Boolean(r.isPrivate),
+            }))
+          : [];
+        const savedWorlds = Array.isArray(msg.savedWorlds)
+          ? (msg.savedWorlds as MpSavedWorldInfo[]).map((w) => ({
+              ...w,
+              worldType: normalizeWorldType(w.worldType),
+              difficulty: normalizeDifficulty(w.difficulty),
+              isPrivate: Boolean(w.isPrivate),
+            }))
+          : undefined;
         const adminConfigured = Boolean(msg.adminConfigured);
-        this.handlers.onRoomList?.(rooms, adminConfigured, this.pingMs);
+        this.handlers.onRoomList?.(rooms, adminConfigured, this.pingMs, savedWorlds);
+        if (savedWorlds) {
+          this.handlers.onSavedWorldList?.(savedWorlds, adminConfigured);
+        }
+        break;
+      }
+      case 'saved_world_list': {
+        const worlds = Array.isArray(msg.worlds)
+          ? (msg.worlds as MpSavedWorldInfo[]).map((w) => ({
+              ...w,
+              worldType: normalizeWorldType(w.worldType),
+              difficulty: normalizeDifficulty(w.difficulty),
+              isPrivate: Boolean(w.isPrivate),
+            }))
+          : [];
+        const adminConfigured = Boolean(msg.adminConfigured);
+        this.handlers.onSavedWorldList?.(worlds, adminConfigured);
+        break;
+      }
+      case 'world_woken': {
+        if (Array.isArray(msg.rooms)) {
+          const rooms = (msg.rooms as MpRoomInfo[]).map((r) => ({
+            ...r,
+            worldType: normalizeWorldType(r.worldType),
+            difficulty: normalizeDifficulty(r.difficulty),
+            isPrivate: Boolean(r.isPrivate),
+          }));
+          const worlds = Array.isArray(msg.worlds)
+            ? (msg.worlds as MpSavedWorldInfo[]).map((w) => ({
+                ...w,
+                worldType: normalizeWorldType(w.worldType),
+                difficulty: normalizeDifficulty(w.difficulty),
+                isPrivate: Boolean(w.isPrivate),
+              }))
+            : undefined;
+          this.handlers.onRoomList?.(rooms, true, this.pingMs, worlds);
+          if (worlds) this.handlers.onSavedWorldList?.(worlds, true);
+        }
+        if (this.pendingWakeResolve) {
+          const resolve = this.pendingWakeResolve;
+          this.pendingWakeResolve = null;
+          resolve({
+            ok: Boolean(msg.ok),
+            room: msg.room ? (msg.room as MpRoomInfo) : undefined,
+            message: typeof msg.message === 'string' ? msg.message : 'Updated',
+          });
+        }
+        break;
+      }
+      case 'world_exported': {
+        if (this.pendingExportResolve) {
+          const resolve = this.pendingExportResolve;
+          this.pendingExportResolve = null;
+          resolve({
+            ok: Boolean(msg.ok),
+            filename: typeof msg.filename === 'string' ? msg.filename : undefined,
+            data: msg.data,
+            message: typeof msg.message === 'string' ? msg.message : 'Export finished',
+          });
+        }
+        break;
+      }
+      case 'world_deleted': {
+        if (Array.isArray(msg.rooms)) {
+          const rooms = (msg.rooms as MpRoomInfo[]).map((r) => ({
+            ...r,
+            worldType: normalizeWorldType(r.worldType),
+            isPrivate: Boolean(r.isPrivate),
+          }));
+          const worlds = Array.isArray(msg.worlds)
+            ? (msg.worlds as MpSavedWorldInfo[]).map((w) => ({
+                ...w,
+                worldType: normalizeWorldType(w.worldType),
+                isPrivate: Boolean(w.isPrivate),
+              }))
+            : undefined;
+          this.handlers.onRoomList?.(rooms, true, this.pingMs, worlds);
+          if (worlds) this.handlers.onSavedWorldList?.(worlds, true);
+        }
+        if (this.pendingDeleteResolve) {
+          const resolve = this.pendingDeleteResolve;
+          this.pendingDeleteResolve = null;
+          resolve({
+            ok: Boolean(msg.ok),
+            message: typeof msg.message === 'string' ? msg.message : 'Deleted',
+          });
+        }
         break;
       }
       case 'admin_claimed': {
@@ -431,7 +752,10 @@ export class MultiplayerClient {
         break;
       }
       case 'joined': {
-        this.handlers.onJoined?.(msg as unknown as MpJoinedPayload);
+        const joined = msg as unknown as MpJoinedPayload;
+        joined.worldType = normalizeWorldType(joined.worldType);
+        joined.difficulty = normalizeDifficulty(joined.difficulty);
+        this.handlers.onJoined?.(joined);
         break;
       }
       case 'player_joined': {
@@ -476,6 +800,62 @@ export class MultiplayerClient {
         this.handlers.onWorldCleared?.(typeof msg.by === 'string' ? msg.by : 'Admin');
         break;
       }
+      case 'world_state': {
+        const wt = typeof msg.worldTime === 'number' ? msg.worldTime : 6720;
+        const weather: MpWeatherKind = msg.weather === 'rain' ? 'rain' : 'clear';
+        this.handlers.onWorldState?.(wt, weather);
+        break;
+      }
+      case 'mobs_sync': {
+        if (Array.isArray(msg.mobs)) {
+          this.handlers.onMobsSync?.(msg.mobs as MpMobTuple[]);
+        }
+        break;
+      }
+      case 'mob_killed': {
+        this.handlers.onMobKilled?.({
+          mobId: Number(msg.mobId) || 0,
+          killerId: typeof msg.killerId === 'string' ? msg.killerId : '',
+          kind: typeof msg.kind === 'string' ? msg.kind : 'pig',
+          sheared: Boolean(msg.sheared),
+          x: Number(msg.x) || 0,
+          y: Number(msg.y) || 0,
+          z: Number(msg.z) || 0,
+        });
+        break;
+      }
+      case 'mob_sheared': {
+        this.handlers.onMobSheared?.({
+          mobId: Number(msg.mobId) || 0,
+          shearerId: typeof msg.shearerId === 'string' ? msg.shearerId : '',
+          x: Number(msg.x) || 0,
+          y: Number(msg.y) || 0,
+          z: Number(msg.z) || 0,
+        });
+        break;
+      }
+      case 'player_hurt': {
+        this.handlers.onPlayerHurt?.({
+          targetId: typeof msg.targetId === 'string' ? msg.targetId : '',
+          attackerId: typeof msg.attackerId === 'string' ? msg.attackerId : '',
+          damage: Number(msg.damage) || 2,
+          dirX: Number(msg.dirX) || 0,
+          dirZ: Number(msg.dirZ) || 0,
+        });
+        break;
+      }
+      case 'give_item': {
+        this.handlers.onGiveItem?.(
+          Number(msg.itemId) || 1,
+          Number(msg.count) || 1,
+          typeof msg.by === 'string' ? msg.by : 'Server',
+        );
+        break;
+      }
+      case 'force_kill': {
+        this.handlers.onForceKill?.(typeof msg.by === 'string' ? msg.by : 'Server');
+        break;
+      }
       case 'sound': {
         this.handlers.onRemoteSound?.(msg as unknown as MpSoundPayload);
         break;
@@ -512,6 +892,29 @@ export class MultiplayerClient {
       case 'gamemode_changed': {
         const gm: GameMode = msg.gameMode === 'creative' ? 'creative' : 'survival';
         this.handlers.onGameModeChanged?.(gm);
+        break;
+      }
+      case 'difficulty_changed': {
+        this.handlers.onDifficultyChanged?.(normalizeDifficulty(msg.difficulty));
+        break;
+      }
+      case 'dragon_state': {
+        const destroyed = Array.isArray(msg.destroyedCrystals)
+          ? (msg.destroyedCrystals as unknown[]).filter((n): n is number => typeof n === 'number')
+          : undefined;
+        this.handlers.onDragonState?.(
+          Number(msg.hp) || 0,
+          Number(msg.maxHp) || 200,
+          Boolean(msg.defeated),
+          destroyed,
+        );
+        break;
+      }
+      case 'crystal_destroyed': {
+        const idx = typeof msg.crystalIndex === 'number' ? msg.crystalIndex : -1;
+        if (idx >= 0 && idx < 8) {
+          this.handlers.onCrystalDestroyed?.(idx);
+        }
         break;
       }
       case 'kicked': {

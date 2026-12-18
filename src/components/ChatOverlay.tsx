@@ -135,7 +135,7 @@ export const ChatOverlay: React.FC<ChatOverlayProps> = ({
             onChange={(e) => setDraft(e.target.value)}
             placeholder={
               isAdmin
-                ? 'Message or /kick, /tp, /gamemode, /clear...'
+                ? 'Message or /difficulty, /time, /weather, /give, /tp, /gamemode, /kick, /ban...'
                 : 'Type message... (Enter to send, Esc to close)'
             }
             className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-stone-400 outline-none px-1.5"

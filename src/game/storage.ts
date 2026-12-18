@@ -1,7 +1,15 @@
-import { BlockId, GameMode, InventorySlot, WorldStats } from './blocks';
+import { BlockId, Difficulty, GameMode, InventorySlot, normalizeDifficulty, WorldStats } from './blocks';
 import { FurnaceState } from './crafting';
 import { SprintKeyOption } from './inputGuard';
-import { TorchAttach } from './world';
+import {
+  cloneDefaultTouchHudLayout,
+  DEFAULT_TOUCH_HUD_LAYOUT,
+  RenderResolution,
+  TOUCH_HUD_ELEMENT_IDS,
+  TouchHudLayout,
+} from './mobile';
+import { DimensionId } from './dimensions';
+import { normalizeWorldType, TorchAttach, WorldType } from './world';
 
 const DB_NAME = 'voxelcraft_worlds_v2';
 const DB_VERSION = 1;
@@ -47,7 +55,9 @@ export function savePlayerName(name: string, storage?: Storage): string {
 export type GraphicsQuality = 'fast' | 'fancy';
 
 export interface PersistedSettings {
+  difficulty: Difficulty;
   renderDistance: number;
+  renderResolution: RenderResolution;
   mouseSensitivity: number;
   fov: number;
   dayCycleEnabled: boolean;
@@ -59,10 +69,17 @@ export interface PersistedSettings {
   muted: boolean;
   sprintKey: SprintKeyOption;
   autoJump: boolean;
+  dpadSize: number;
+  actionButtonSize: number;
+  touchHudOpacity: number;
+  hapticFeedback: boolean;
+  touchLayout: TouchHudLayout;
 }
 
 export const DEFAULT_PERSISTED_SETTINGS: PersistedSettings = {
+  difficulty: 'normal',
   renderDistance: 5,
+  renderResolution: 'native',
   mouseSensitivity: 1.0,
   fov: 75,
   dayCycleEnabled: true,
@@ -74,6 +91,11 @@ export const DEFAULT_PERSISTED_SETTINGS: PersistedSettings = {
   muted: false,
   sprintKey: 'ctrl',
   autoJump: false,
+  dpadSize: 100,
+  actionButtonSize: 100,
+  touchHudOpacity: 85,
+  hapticFeedback: true,
+  touchLayout: cloneDefaultTouchHudLayout(),
 };
 
 function clampNum(val: unknown, min: number, max: number, fallback: number): number {
@@ -82,18 +104,40 @@ function clampNum(val: unknown, min: number, max: number, fallback: number): num
   return Math.max(min, Math.min(max, n));
 }
 
+function sanitizeTouchLayout(raw: Partial<TouchHudLayout> | undefined): TouchHudLayout {
+  const layout = cloneDefaultTouchHudLayout();
+  if (!raw || typeof raw !== 'object') return layout;
+  for (const id of TOUCH_HUD_ELEMENT_IDS) {
+    const pos = raw[id];
+    const def = DEFAULT_TOUCH_HUD_LAYOUT[id];
+    if (pos && typeof pos === 'object') {
+      layout[id] = {
+        x: Math.round(clampNum(pos.x, 0.01, 0.99, def.x) * 10000) / 10000,
+        y: Math.round(clampNum(pos.y, 0.01, 0.99, def.y) * 10000) / 10000,
+      };
+    }
+  }
+  return layout;
+}
+
 export function sanitizeSettings(
   raw: Partial<PersistedSettings> | null | undefined,
   maxRenderDistance = 12,
 ): PersistedSettings {
   const src = raw ?? {};
   const graphicsQuality: GraphicsQuality = src.graphicsQuality === 'fast' ? 'fast' : 'fancy';
+  const renderResolution: RenderResolution =
+    src.renderResolution === 'performance' || src.renderResolution === 'balanced'
+      ? src.renderResolution
+      : 'native';
   const sprintKey: SprintKeyOption = src.sprintKey === 'r' ? 'r' : 'ctrl';
   const cappedMaxDist = Math.max(2, Math.min(12, Math.round(maxRenderDistance)));
   return {
+    difficulty: normalizeDifficulty(src.difficulty),
     renderDistance: Math.round(
       clampNum(src.renderDistance, 2, cappedMaxDist, Math.min(cappedMaxDist, DEFAULT_PERSISTED_SETTINGS.renderDistance)),
     ),
+    renderResolution,
     mouseSensitivity:
       Math.round(clampNum(src.mouseSensitivity, 0.1, 3.0, DEFAULT_PERSISTED_SETTINGS.mouseSensitivity) * 10) / 10,
     fov: Math.round(clampNum(src.fov, 60, 100, DEFAULT_PERSISTED_SETTINGS.fov)),
@@ -111,6 +155,18 @@ export function sanitizeSettings(
     sprintKey,
     autoJump:
       typeof src.autoJump === 'boolean' ? src.autoJump : DEFAULT_PERSISTED_SETTINGS.autoJump,
+    dpadSize: Math.round(clampNum(src.dpadSize, 70, 150, DEFAULT_PERSISTED_SETTINGS.dpadSize)),
+    actionButtonSize: Math.round(
+      clampNum(src.actionButtonSize, 70, 150, DEFAULT_PERSISTED_SETTINGS.actionButtonSize),
+    ),
+    touchHudOpacity: Math.round(
+      clampNum(src.touchHudOpacity, 20, 100, DEFAULT_PERSISTED_SETTINGS.touchHudOpacity),
+    ),
+    hapticFeedback:
+      typeof src.hapticFeedback === 'boolean'
+        ? src.hapticFeedback
+        : DEFAULT_PERSISTED_SETTINGS.hapticFeedback,
+    touchLayout: sanitizeTouchLayout(src.touchLayout),
   };
 }
 
@@ -120,8 +176,16 @@ export function loadPersistedSettings(
 ): PersistedSettings {
   const isTouch = Boolean(opts?.isTouchDevice);
   const defaults: PersistedSettings = isTouch
-    ? { ...DEFAULT_PERSISTED_SETTINGS, autoJump: true, renderDistance: 4 }
-    : { ...DEFAULT_PERSISTED_SETTINGS };
+    ? {
+        ...DEFAULT_PERSISTED_SETTINGS,
+        autoJump: true,
+        renderDistance: 4,
+        touchLayout: cloneDefaultTouchHudLayout(),
+      }
+    : {
+        ...DEFAULT_PERSISTED_SETTINGS,
+        touchLayout: cloneDefaultTouchHudLayout(),
+      };
   const maxDist = isTouch ? 6 : 12;
 
   try {
@@ -154,7 +218,9 @@ export interface SavedWorldRecord {
   id: string;
   name: string;
   seed: string;
+  worldType?: WorldType;
   gameMode: GameMode;
+  difficulty?: Difficulty;
   savedAt: number;
   timeOfDay: number;
   player: {
@@ -168,6 +234,8 @@ export interface SavedWorldRecord {
     hunger: number;
   };
   inventory: Array<InventorySlot | null>;
+  armor?: Array<InventorySlot | null>;
+  offhand?: InventorySlot | null;
   activeSlot: number;
   modifications: Array<[string, BlockId]>;
   torchMeta: Array<[string, TorchAttach]>;
@@ -177,13 +245,32 @@ export interface SavedWorldRecord {
   blockStates?: Array<[string, number]>;
   stats: WorldStats;
   advancements: string[];
+  dimension?: DimensionId;
+  overworldReturnPos?: { x: number; y: number; z: number };
+  netherPortalPos?: { x: number; y: number; z: number };
+  dimensionWorlds?: Partial<
+    Record<
+      'nether' | 'end',
+      {
+        modifications: Array<[string, BlockId]>;
+        blockStates?: Array<[string, number]>;
+        torchMeta?: Array<[string, TorchAttach]>;
+      }
+    >
+  >;
+  xpLevel?: number;
+  xpProgress?: number;
+  xpTotal?: number;
+  dragonDefeated?: boolean;
 }
 
 export interface WorldListItem {
   id: string;
   name: string;
   seed: string;
+  worldType: WorldType;
   gameMode: GameMode;
+  difficulty: Difficulty;
   savedAt: number;
   modifiedBlocks: number;
 }
@@ -280,7 +367,9 @@ export async function listSavedWorlds(): Promise<WorldListItem[]> {
       id: r.id,
       name: r.name,
       seed: r.seed,
+      worldType: normalizeWorldType(r.worldType),
       gameMode: r.gameMode,
+      difficulty: normalizeDifficulty(r.difficulty),
       savedAt: r.savedAt,
       modifiedBlocks: r.modifications.length,
     }));

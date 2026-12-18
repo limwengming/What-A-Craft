@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdvancementsModal } from './components/AdvancementsModal';
 import { ChatOverlay } from './components/ChatOverlay';
 import { DeathModal } from './components/DeathModal';
+import { EnchantingModal } from './components/EnchantingModal';
 import { FurnaceModal } from './components/FurnaceModal';
 import { GameHud } from './components/GameHud';
 import { InventoryModal } from './components/InventoryModal';
@@ -10,13 +11,21 @@ import { PauseModal } from './components/PauseModal';
 import { MobileFullscreenPrompt, RotateDeviceOverlay } from './components/RotateDeviceOverlay';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
+import { TouchHudEditor } from './components/TouchHudEditor';
 import {
   AdvancementTier,
   BlockId,
+  createEmptyArmorSlots,
   createInitialStats,
   createStarterInventory,
+  Difficulty,
+  EnchantmentType,
   GameMode,
+  getBlockDef,
+  getDifficultyLabel,
   InventorySlot,
+  normalizeDifficulty,
+  resolveItemByName,
 } from './game/blocks';
 import { createInitialFurnaceState, FurnaceState } from './game/crafting';
 import {
@@ -27,6 +36,7 @@ import {
 import {
   MpChatMessage,
   MpRoomInfo,
+  MpSavedWorldInfo,
   MultiplayerClient,
 } from './game/multiplayerClient';
 import {
@@ -48,12 +58,14 @@ import {
   OpenContainerState,
   VoxelEngine,
 } from './game/VoxelEngine';
+import { normalizeWorldType, WorldType } from './game/world';
 
 const DEFAULT_HUD: HudSnapshot = {
   worldId: 'meadow-valley',
   worldName: 'Meadow Valley',
   seed: 'meadow-valley-42',
   gameMode: 'survival',
+  difficulty: 'normal',
   x: 0,
   y: 26,
   z: 0,
@@ -73,6 +85,8 @@ const DEFAULT_HUD: HudSnapshot = {
   health: 20,
   hunger: 20,
   hurtFlash: 0,
+  suffocating: false,
+  weather: 'clear',
   targetBlockName: null,
   targetBlockPos: null,
   targetMobName: null,
@@ -80,13 +94,28 @@ const DEFAULT_HUD: HudSnapshot = {
   targetMobMaxHp: 0,
   redstonePower: 0,
   miningStage: -1,
+  bowCharge: 0,
+  eatingProgress: 0,
+  isBlocking: false,
+  armorPoints: 0,
+  hasShieldEquipped: false,
+  arrowCount: 0,
   modifiedCount: 0,
   entityCount: 0,
   mobCount: 0,
+  drawCalls: 0,
+  pixelRatio: 1,
   pointerLocked: false,
   isFullscreen: false,
   stats: createInitialStats(),
   advancements: [],
+  dimension: 'overworld',
+  xpLevel: 0,
+  xpProgress: 0,
+  portalWarpProgress: 0,
+  dragonVisible: false,
+  dragonHp: 200,
+  dragonMaxHp: 200,
 };
 
 export default function App() {
@@ -118,6 +147,10 @@ export default function App() {
   const [inventory, setInventory] = useState<Array<InventorySlot | null>>(() =>
     createStarterInventory('survival'),
   );
+  const [armorSlots, setArmorSlots] = useState<Array<InventorySlot | null>>(() =>
+    createEmptyArmorSlots(),
+  );
+  const [offhandSlot, setOffhandSlot] = useState<InventorySlot | null>(null);
   const [activeSlot, setActiveSlot] = useState(0);
   const [settings, setSettings] = useState<EngineSettings>(() => initialSettingsRef.current);
   const [blockIcons, setBlockIcons] = useState<Record<BlockId, string>>(
@@ -137,10 +170,15 @@ export default function App() {
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
     isPortraitOrientation(window.innerWidth, window.innerHeight),
   );
+  const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
   const [guiScale, setGuiScale] = useState<number>(() =>
     computeGuiScale(window.innerWidth, window.innerHeight, initialTouchRef.current),
   );
   const [fullscreenPromptDismissed, setFullscreenPromptDismissed] = useState(false);
+  const [hudEditorOpen, setHudEditorOpen] = useState(false);
   const wasPortraitRef = useRef(isPortrait);
 
   // Player Name & Multiplayer state
@@ -149,6 +187,7 @@ export default function App() {
   const isMultiplayerRef = useRef(false);
   isMultiplayerRef.current = isMultiplayer;
   const [mpRooms, setMpRooms] = useState<MpRoomInfo[]>([]);
+  const [mpSavedWorlds, setMpSavedWorlds] = useState<MpSavedWorldInfo[]>([]);
   const [mpConnected, setMpConnected] = useState(false);
   const [mpPingMs, setMpPingMs] = useState<number | null>(null);
   const [mpAdminConfigured, setMpAdminConfigured] = useState(true);
@@ -158,14 +197,21 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<MpChatMessage[]>([]);
   const mpClientRef = useRef<MultiplayerClient | null>(null);
+  const containerFlushRef = useRef<(() => void) | null>(null);
+  const handleRegisterContainerFlush = useCallback((fn: (() => void) | null) => {
+    containerFlushRef.current = fn;
+  }, []);
 
   useEffect(() => {
     const syncViewport = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
       const touch = detectMobileTouchDevice();
-      const portrait = isPortraitOrientation(window.innerWidth, window.innerHeight);
+      const portrait = isPortraitOrientation(vw, vh);
       setIsTouchDevice(touch);
       setIsPortrait(portrait);
-      setGuiScale(computeGuiScale(window.innerWidth, window.innerHeight, touch));
+      setViewport({ width: vw, height: vh });
+      setGuiScale(computeGuiScale(vw, vh, touch));
       // Automatically show the fullscreen prompt whenever the user rotates from portrait -> landscape
       if (wasPortraitRef.current && !portrait && touch) {
         setFullscreenPromptDismissed(false);
@@ -232,10 +278,15 @@ export default function App() {
         setMpConnected(connected);
         setMpPingMs(ping);
       },
-      onRoomList: (rooms, adminConfigured, ping) => {
+      onRoomList: (rooms, adminConfigured, ping, savedWorlds) => {
         setMpRooms(rooms);
+        if (savedWorlds) setMpSavedWorlds(savedWorlds);
         setMpAdminConfigured(adminConfigured);
         if (ping !== null) setMpPingMs(ping);
+      },
+      onSavedWorldList: (savedWorlds, adminConfigured) => {
+        setMpSavedWorlds(savedWorlds);
+        setMpAdminConfigured(adminConfigured);
       },
       onJoined: (payload) => {
         const engine = engineRef.current;
@@ -257,7 +308,16 @@ export default function App() {
               roomId: payload.roomId,
               roomName: payload.roomName,
               seed: payload.seed,
+              worldType: payload.worldType,
               gameMode: payload.gameMode,
+              difficulty: payload.difficulty,
+              localPlayerId: payload.playerId,
+              worldTime: payload.worldTime,
+              weather: payload.weather,
+              mobs: payload.mobs,
+              inventory: payload.inventory,
+              armor: payload.armor,
+              offhand: payload.offhand,
               deltas: payload.deltas,
               peers: payload.players,
             },
@@ -320,6 +380,29 @@ export default function App() {
       onWorldCleared: () => {
         engineRef.current?.clearWorldModifications();
       },
+      onWorldState: (worldTime, weather) => {
+        engineRef.current?.applyServerWorldState(worldTime, weather);
+      },
+      onMobsSync: (mobs) => {
+        engineRef.current?.applyServerMobsSync(mobs);
+      },
+      onMobKilled: (p) => {
+        engineRef.current?.applyServerMobKilled(p.mobId, p.kind, p.sheared, p.x, p.y, p.z);
+      },
+      onMobSheared: (p) => {
+        engineRef.current?.applyServerMobSheared(p.mobId, p.x, p.y, p.z);
+      },
+      onPlayerHurt: (p) => {
+        engineRef.current?.applyRemotePlayerHurt(p.targetId, p.damage, p.dirX, p.dirZ);
+      },
+      onGiveItem: (itemId, count, by) => {
+        const blockId = itemId as BlockId;
+        engineRef.current?.giveItemToPlayer(blockId, count);
+        showToastRef.current(`Received ${count}x ${getBlockDef(blockId).name} from ${by}`);
+      },
+      onForceKill: (by) => {
+        engineRef.current?.forceKillPlayer(`Killed by ${by}`);
+      },
       onRemoteSound: (sound) => {
         engineRef.current?.applyRemoteSound(sound);
       },
@@ -336,6 +419,16 @@ export default function App() {
       onGameModeChanged: (gm) => {
         engineRef.current?.setGameModeRuntime(gm);
         showToastRef.current(`Game Mode set to ${gm === 'creative' ? 'Creative' : 'Survival'}`);
+      },
+      onDifficultyChanged: (diff) => {
+        engineRef.current?.setDifficulty(diff, true);
+        showToastRef.current(`Difficulty set to ${getDifficultyLabel(diff)}`);
+      },
+      onDragonState: (hp, maxHp, defeated, destroyedCrystals) => {
+        engineRef.current?.applyServerDragonState(hp, maxHp, defeated, undefined, destroyedCrystals);
+      },
+      onCrystalDestroyed: (crystalIndex) => {
+        engineRef.current?.applyServerCrystalDestroyed(crystalIndex);
       },
       onKicked: (reason) => {
         const engine = engineRef.current;
@@ -391,6 +484,26 @@ export default function App() {
         onInventoryChange: (nextInv, nextSlot) => {
           setInventory(nextInv);
           setActiveSlot(nextSlot);
+          if (isMultiplayerRef.current) {
+            mpClientRef.current?.sendInventorySync(
+              nextInv,
+              false,
+              engine.armorSlots,
+              engine.offhandSlot,
+            );
+          }
+        },
+        onEquipmentChange: (nextArmor, nextOffhand) => {
+          setArmorSlots(nextArmor);
+          setOffhandSlot(nextOffhand);
+          if (isMultiplayerRef.current) {
+            mpClientRef.current?.sendInventorySync(
+              engine.inventory,
+              false,
+              nextArmor,
+              nextOffhand,
+            );
+          }
         },
         onModeRequest: (requestedMode) => {
           engine.setMode(requestedMode);
@@ -467,10 +580,31 @@ export default function App() {
         onLocalTntIgnite: (x, y, z, fuse) => {
           mpClientRef.current?.sendTntIgnite(x, y, z, fuse);
         },
+        onLocalMobHit: (mobId, damage, dirX, dirZ) => {
+          mpClientRef.current?.sendMobHit(mobId, damage, dirX, dirZ);
+        },
+        onLocalMobShear: (mobId) => {
+          mpClientRef.current?.sendMobShear(mobId);
+        },
+        onLocalPlayerHit: (targetId, damage, dirX, dirZ) => {
+          mpClientRef.current?.sendPlayerHit(targetId, damage, dirX, dirZ);
+        },
+        onLocalDimensionChange: (dimension) => {
+          mpClientRef.current?.sendDimensionChange(dimension);
+        },
+        onLocalDragonHit: (damage) => {
+          mpClientRef.current?.sendDragonHit(damage);
+        },
+        onLocalCrystalDestroy: (crystalIndex, wasHealingDragon) => {
+          mpClientRef.current?.sendCrystalDestroy(crystalIndex, wasHealingDragon);
+        },
       },
       'meadow-valley-42',
       initialSettingsRef.current,
     );
+    engine.registerContainerFlushHook(() => {
+      containerFlushRef.current?.();
+    });
     engineRef.current = engine;
 
     // Load saved world list once and handle optional ?autostart=1
@@ -542,6 +676,7 @@ export default function App() {
         !rec ||
         engine.worldId !== rec.id ||
         engine.world.seed !== rec.seed ||
+        engine.world.worldType !== normalizeWorldType(rec.worldType) ||
         engine.world.modifications.size !== rec.modifications.length;
 
       if (needsChunkRebuild) {
@@ -562,6 +697,7 @@ export default function App() {
             name: 'Meadow Valley',
             seed: 'meadow-valley-42',
             gameMode: 'survival',
+            worldType: 'default',
           },
           (pct, lbl) => {
             setLoadProgress(pct);
@@ -583,7 +719,13 @@ export default function App() {
   }, []);
 
   const handleCreateWorld = useCallback(
-    async (opts: { name: string; seed: string; gameMode: GameMode }) => {
+    async (opts: {
+      name: string;
+      seed: string;
+      gameMode: GameMode;
+      worldType?: WorldType;
+      difficulty?: Difficulty;
+    }) => {
       const engine = engineRef.current;
       if (!engine || transitioningRef.current) return;
       transitioningRef.current = true;
@@ -595,8 +737,12 @@ export default function App() {
       setChatOpen(false);
       try {
         const normalizedSeed = opts.seed.trim() || 'meadow-valley-42';
+        const worldType = normalizeWorldType(opts.worldType);
+        const difficulty = normalizeDifficulty(opts.difficulty);
         const needsChunkRebuild =
-          engine.world.seed !== normalizedSeed || engine.world.modifications.size > 0;
+          engine.world.seed !== normalizedSeed ||
+          engine.world.worldType !== worldType ||
+          engine.world.modifications.size > 0;
 
         if (needsChunkRebuild) {
           setLoadLabel('Loading World...');
@@ -605,7 +751,7 @@ export default function App() {
         }
 
         const id = `world-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        await engine.startNewWorldAsync({ id, ...opts }, (pct, lbl) => {
+        await engine.startNewWorldAsync({ id, ...opts, worldType, difficulty }, (pct, lbl) => {
           setLoadProgress(pct);
           setLoadLabel(lbl);
         });
@@ -665,6 +811,14 @@ export default function App() {
   const handleSaveAndQuit = useCallback(async () => {
     const engine = engineRef.current;
     if (isMultiplayerRef.current) {
+      if (engine) {
+        mpClientRef.current?.sendInventorySync(
+          engine.inventory,
+          true,
+          engine.armorSlots,
+          engine.offhandSlot,
+        );
+      }
       mpClientRef.current?.leaveRoom();
       mpClientRef.current?.disconnect();
     } else if (engine) {
@@ -704,6 +858,7 @@ export default function App() {
       try {
         await client.connect(customWsUrl);
         client.listRooms();
+        client.listSavedWorlds();
       } catch (err) {
         setMpError(err instanceof Error ? err.message : 'Unable to reach multiplayer server.');
       }
@@ -725,20 +880,31 @@ export default function App() {
     async (opts: {
       name: string;
       seed: string;
+      worldType?: WorldType;
       gameMode: GameMode;
+      difficulty?: Difficulty;
       maxPlayers: number;
+      isPrivate?: boolean;
+      joinPassword?: string;
       adminSecret: string;
     }) => {
       const client = ensureMpClient();
       const room = await client.createRoom(opts);
       client.listRooms();
+      client.listSavedWorlds();
       return room;
     },
     [ensureMpClient],
   );
 
   const handleJoinMpRoom = useCallback(
-    async (opts: { roomId: string; playerName: string; adminSecret?: string; wsUrl?: string }) => {
+    async (opts: {
+      roomId: string;
+      playerName: string;
+      joinPassword?: string;
+      adminSecret?: string;
+      wsUrl?: string;
+    }) => {
       const client = ensureMpClient();
       try {
         await client.joinRoom(opts);
@@ -749,40 +915,206 @@ export default function App() {
     [ensureMpClient],
   );
 
+  const handleWakeMpWorld = useCallback(
+    async (roomId: string, adminSecret: string) => {
+      const client = ensureMpClient();
+      const res = await client.wakeSavedWorld(roomId, adminSecret);
+      if (!res.ok) {
+        setMpError(res.message);
+      } else {
+        setMpError(null);
+        showToast(res.message);
+      }
+      return res;
+    },
+    [ensureMpClient, showToast],
+  );
+
+  const handleExportMpWorld = useCallback(
+    async (roomId: string, adminSecret: string) => {
+      const client = ensureMpClient();
+      const res = await client.exportSavedWorld(roomId, adminSecret);
+      if (!res.ok || !res.data) {
+        setMpError(res.message);
+        return res;
+      }
+      try {
+        const json = JSON.stringify(res.data, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = res.filename || `world-${roomId}.json`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast(`Exported ${anchor.download}`);
+      } catch {
+        setMpError('Browser could not save the backup file.');
+      }
+      return res;
+    },
+    [ensureMpClient, showToast],
+  );
+
+  const handleDeleteMpWorld = useCallback(
+    async (roomId: string, adminSecret: string) => {
+      const client = ensureMpClient();
+      const res = await client.deleteSavedWorld(roomId, adminSecret);
+      if (!res.ok) {
+        setMpError(res.message);
+      } else {
+        setMpError(null);
+        showToast(res.message);
+      }
+      return res;
+    },
+    [ensureMpClient, showToast],
+  );
+
   const handleSendChat = useCallback(
     (text: string) => {
       if (isMultiplayerRef.current && mpClientRef.current?.isConnected()) {
         mpClientRef.current.sendChat(text);
         return;
       }
-      // Singleplayer local echo + local /gamemode /clear convenience
+      // Singleplayer local echo + vanilla slash commands (/gamemode, /time, /weather, /give, /kill, /clear)
       const trimmed = text.trim();
       if (!trimmed) return;
-      if (trimmed.toLowerCase().startsWith('/gamemode ')) {
-        const arg = trimmed.split(/\s+/)[1]?.toLowerCase();
+      const lower = trimmed.toLowerCase();
+      const parts = trimmed.split(/\s+/);
+      const cmd = parts[0].toLowerCase();
+
+      const pushSystem = (msg: string) => {
+        appendChatMessage({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: 'Server',
+          text: msg,
+          system: true,
+          timestamp: Date.now(),
+        });
+      };
+
+      if (cmd === '/gamemode') {
+        const arg = parts[1]?.toLowerCase();
         if (arg === 'creative' || arg === 'c' || arg === '1') {
           engineRef.current?.setGameModeRuntime('creative');
-          appendChatMessage({
-            id: `${Date.now()}`,
-            sender: 'Server',
-            text: 'Game mode set to Creative',
-            system: true,
-            timestamp: Date.now(),
-          });
+          pushSystem('Game mode set to Creative');
           return;
         }
         if (arg === 'survival' || arg === 's' || arg === '0') {
           engineRef.current?.setGameModeRuntime('survival');
-          appendChatMessage({
-            id: `${Date.now()}`,
-            sender: 'Server',
-            text: 'Game mode set to Survival',
-            system: true,
-            timestamp: Date.now(),
-          });
+          pushSystem('Game mode set to Survival');
           return;
         }
+      } else if (cmd === '/time' && parts[1]?.toLowerCase() === 'set' && parts[2]) {
+        const presets: Record<string, number> = {
+          day: 1000,
+          noon: 6000,
+          sunset: 12000,
+          night: 13500,
+          midnight: 18000,
+        };
+        const rawArg = parts[2].toLowerCase();
+        const ticks = presets[rawArg] ?? Number(rawArg);
+        if (Number.isFinite(ticks)) {
+          engineRef.current?.setWorldTimeTicks(((ticks % 24000) + 24000) % 24000);
+          pushSystem(`Set time to ${rawArg}`);
+          return;
+        }
+        pushSystem('Usage: /time set <day|noon|sunset|night|midnight|ticks>');
+        return;
+      } else if (cmd === '/weather' && parts[1]) {
+        const w = parts[1].toLowerCase();
+        if (w === 'clear' || w === 'rain') {
+          engineRef.current?.setWeather(w);
+          pushSystem(`Weather set to ${w}`);
+          return;
+        }
+        pushSystem('Usage: /weather <clear|rain>');
+        return;
+      } else if (cmd === '/give') {
+        // Supports `/give <item> [count]` or `/give <player|@s> <item> [count]`
+        const hasTarget = parts.length >= 3 && (parts[1].startsWith('@') || resolveItemByName(parts[1]) === null);
+        const itemQuery = hasTarget ? parts[2] : parts[1];
+        const countArg = hasTarget ? parts[3] : parts[2];
+        const itemId = itemQuery ? resolveItemByName(itemQuery) : null;
+        if (!itemId) {
+          pushSystem('Usage: /give <item> [count]');
+          return;
+        }
+        const count = Math.max(1, Math.min(64, Math.floor(Number(countArg) || 1)));
+        engineRef.current?.giveItemToPlayer(itemId, count);
+        pushSystem(`Gave ${count} × ${getBlockDef(itemId).name}`);
+        return;
+      } else if (cmd === '/difficulty' && parts[1]) {
+        const raw = parts[1].toLowerCase();
+        const map: Record<string, Difficulty> = {
+          peaceful: 'peaceful',
+          p: 'peaceful',
+          '0': 'peaceful',
+          easy: 'easy',
+          e: 'easy',
+          '1': 'easy',
+          normal: 'normal',
+          n: 'normal',
+          '2': 'normal',
+          hard: 'hard',
+          h: 'hard',
+          '3': 'hard',
+        };
+        const nextDiff = map[raw];
+        if (nextDiff) {
+          engineRef.current?.setDifficulty(nextDiff);
+          pushSystem(`Difficulty set to ${getDifficultyLabel(nextDiff)}`);
+          return;
+        }
+        pushSystem('Usage: /difficulty <peaceful|easy|normal|hard>');
+        return;
+      } else if (lower === '/kill' || cmd === '/kill') {
+        engineRef.current?.forceKillPlayer('Killed by command');
+        pushSystem('Killed player');
+        return;
+      } else if (lower === '/clear') {
+        engineRef.current?.setInventory(Array.from({ length: 36 }, () => null));
+        pushSystem('Cleared inventory');
+        return;
+      } else if ((cmd === '/dimension' || cmd === '/dim') && parts[1]) {
+        const d = parts[1].toLowerCase();
+        if (d === 'overworld' || d === 'nether' || d === 'end') {
+          engineRef.current?.switchDimension(d, 'command');
+          pushSystem(`Warped to ${d === 'nether' ? 'The Nether' : d === 'end' ? 'The End' : 'Overworld'}`);
+          return;
+        }
+        pushSystem('Usage: /dimension <overworld|nether|end>');
+        return;
+      } else if (cmd === '/xp' && parts[1]) {
+        const lvl = Number(parts[1]);
+        if (Number.isFinite(lvl) && lvl >= 0) {
+          engineRef.current?.setPlayerXpLevel(lvl);
+          pushSystem(`Experience set to Level ${Math.floor(lvl)}`);
+          return;
+        }
+        pushSystem('Usage: /xp <level>');
+        return;
+      } else if (cmd === '/enchant' && parts[1]) {
+        const eType = parts[1].toLowerCase() as EnchantmentType;
+        const lvlRaw = Math.max(1, Math.min(3, Math.floor(Number(parts[2]) || 1))) as 1 | 2 | 3;
+        if (
+          eType === 'sharpness' ||
+          eType === 'efficiency' ||
+          eType === 'protection' ||
+          eType === 'feather_falling'
+        ) {
+          const msg = engineRef.current?.enchantActiveItem(eType, lvlRaw);
+          if (msg) pushSystem(msg);
+          return;
+        }
+        pushSystem('Usage: /enchant <sharpness|efficiency|protection|feather_falling> <1-3>');
+        return;
       }
+
       appendChatMessage({
         id: `${Date.now()}`,
         sender: sanitizePlayerName(playerName),
@@ -818,9 +1150,30 @@ export default function App() {
     });
   }, []);
 
+  const handleChangeDifficulty = useCallback(
+    (next: Difficulty) => {
+      if (isMultiplayerRef.current) {
+        if (mpIsAdmin) {
+          mpClientRef.current?.sendSetDifficulty(next);
+        }
+        return;
+      }
+      engineRef.current?.setDifficulty(next);
+      handleUpdateSettings({ difficulty: next });
+    },
+    [mpIsAdmin, handleUpdateSettings],
+  );
+
   const handleUpdateInventory = useCallback((nextInv: Array<InventorySlot | null>) => {
     engineRef.current?.setInventory(nextInv);
   }, []);
+
+  const handleUpdateEquipment = useCallback(
+    (nextArmor: Array<InventorySlot | null>, nextOffhand: InventorySlot | null) => {
+      engineRef.current?.setArmorAndOffhand(nextArmor, nextOffhand);
+    },
+    [],
+  );
 
   const handleUpdateChest = useCallback(
     (pos: [number, number, number], nextSlots: Array<InventorySlot | null>) => {
@@ -838,7 +1191,7 @@ export default function App() {
   );
 
   const handleCloseContainer = useCallback(() => {
-    engineRef.current?.setOpenContainer(null);
+    engineRef.current?.requestSafeCloseContainer();
   }, []);
 
   const handleRespawn = useCallback(() => {
@@ -868,6 +1221,7 @@ export default function App() {
           isTransitioning={worldLoading}
           playerName={playerName}
           mpRooms={mpRooms}
+          mpSavedWorlds={mpSavedWorlds}
           mpConnected={mpConnected}
           mpPingMs={mpPingMs}
           mpAdminConfigured={mpAdminConfigured}
@@ -877,6 +1231,9 @@ export default function App() {
           onClaimMpAdmin={handleClaimMpAdmin}
           onCreateMpRoom={handleCreateMpRoom}
           onJoinMpRoom={handleJoinMpRoom}
+          onWakeMpWorld={handleWakeMpWorld}
+          onExportMpWorld={handleExportMpWorld}
+          onDeleteMpWorld={handleDeleteMpWorld}
           onClearMpError={() => setMpError(null)}
           onPlayWorld={handlePlayWorld}
           onCreateWorld={handleCreateWorld}
@@ -884,6 +1241,8 @@ export default function App() {
           onQuickPlay={handleQuickPlay}
           onUpdateSettings={handleUpdateSettings}
           onToggleFullscreen={() => void engineRef.current?.toggleFullscreen()}
+          onOpenHudEditor={() => setHudEditorOpen(true)}
+          hidden={hudEditorOpen}
           onUiHover={handleUiHover}
           onUiClick={handleUiClick}
         />
@@ -894,6 +1253,7 @@ export default function App() {
         <GameHud
           hud={hud}
           inventory={inventory}
+          offhandSlot={offhandSlot}
           activeSlot={activeSlot}
           blockIcons={blockIcons}
           debugOpen={debugOpen}
@@ -930,17 +1290,24 @@ export default function App() {
         !isPortrait &&
         mode === 'playing' &&
         openContainer === null &&
-        !chatOpen && (
+        !chatOpen &&
+        !hudEditorOpen && (
           <TouchControls
             sneaking={hud.sneaking}
             flying={hud.flying}
             guiScale={guiScale}
+            viewport={viewport}
+            settings={settings}
             onMove={(x, z) => engineRef.current?.setTouchMove(x, z)}
             onToggleSneak={() => engineRef.current?.toggleTouchSneak()}
             onJumpChange={(held) => engineRef.current?.setTouchJump(held)}
             onLookDelta={(dx, dy) => engineRef.current?.applyTouchLook(dx, dy)}
             onMiningChange={(active) => engineRef.current?.setTouchMining(active)}
             onInteract={() => engineRef.current?.triggerTouchInteract()}
+            onUseChange={(held) => engineRef.current?.setTouchUse(held)}
+            hasShieldEquipped={hud.hasShieldEquipped}
+            isBlocking={hud.isBlocking}
+            onShieldChange={(held) => engineRef.current?.setTouchShield(held)}
             onOpenInventory={() => engineRef.current?.setOpenContainer({ type: 'inventory' })}
             onOpenChat={handleOpenChat}
             onPause={() => {
@@ -968,18 +1335,45 @@ export default function App() {
         mode === 'playing' &&
         openContainer &&
         openContainer.type !== 'furnace' &&
+        openContainer.type !== 'enchanting' &&
         openContainer.type !== 'advancements' && (
           <InventoryModal
             container={openContainer}
             gameMode={hud.gameMode}
             inventory={inventory}
+            armorSlots={armorSlots}
+            offhandSlot={offhandSlot}
+            activeHotbarSlot={activeSlot}
             chestSlots={chestSlots}
             blockIcons={blockIcons}
             guiScale={guiScale}
             onUpdateInventory={handleUpdateInventory}
+            onUpdateEquipment={handleUpdateEquipment}
             onUpdateChest={handleUpdateChest}
             onDropItemToWorld={(item) => engineRef.current?.dropItemStackToWorld(item)}
             onItemCrafted={(craftedId) => engineRef.current?.notifyItemCrafted(craftedId)}
+            onRegisterCloseFlush={handleRegisterContainerFlush}
+            onUiClick={handleUiClick}
+            onClose={handleCloseContainer}
+          />
+        )}
+
+      {/* Interactive Enchanting Table Modal */}
+      {engineReady &&
+        mode === 'playing' &&
+        openContainer &&
+        openContainer.type === 'enchanting' && (
+          <EnchantingModal
+            pos={openContainer.pos}
+            inventory={inventory}
+            xpLevel={hud.xpLevel}
+            blockIcons={blockIcons}
+            guiScale={guiScale}
+            onUpdateInventory={handleUpdateInventory}
+            onApplyEnchantResult={(_nextSlot, nextXpLevel) => {
+              engineRef.current?.applyEnchantedItem(nextXpLevel);
+            }}
+            onRegisterCloseFlush={handleRegisterContainerFlush}
             onUiClick={handleUiClick}
             onClose={handleCloseContainer}
           />
@@ -994,6 +1388,8 @@ export default function App() {
           blockIcons={blockIcons}
           onUpdateInventory={handleUpdateInventory}
           onUpdateFurnace={handleUpdateFurnace}
+          onDropItemToWorld={(item) => engineRef.current?.dropItemStackToWorld(item)}
+          onRegisterCloseFlush={handleRegisterContainerFlush}
           onUiClick={handleUiClick}
           onClose={handleCloseContainer}
         />
@@ -1018,16 +1414,36 @@ export default function App() {
           worldName={hud.worldName}
           seed={hud.seed}
           settings={settings}
+          difficulty={hud.difficulty}
+          difficultyDisabled={isMultiplayer && !mpIsAdmin}
+          onChangeDifficulty={handleChangeDifficulty}
           isFullscreen={hud.isFullscreen}
           stats={hud.stats}
           unlockedAdvancements={hud.advancements}
           blockIcons={blockIcons}
+          hidden={hudEditorOpen}
           onResume={handleResume}
           onUpdateSettings={handleUpdateSettings}
           onToggleFullscreen={() => void engineRef.current?.toggleFullscreen()}
+          onOpenHudEditor={() => setHudEditorOpen(true)}
           onSaveAndQuit={() => void handleSaveAndQuit()}
           onUiHover={handleUiHover}
           onUiClick={handleUiClick}
+        />
+      )}
+
+      {/* Visual Mobile Touch HUD Layout Editor */}
+      {engineReady && hudEditorOpen && (
+        <TouchHudEditor
+          settings={settings}
+          guiScale={guiScale}
+          viewport={viewport}
+          onSaveLayout={(next) => {
+            handleUpdateSettings(next);
+            setHudEditorOpen(false);
+            showToast('Touch HUD layout saved');
+          }}
+          onCancel={() => setHudEditorOpen(false)}
         />
       )}
 

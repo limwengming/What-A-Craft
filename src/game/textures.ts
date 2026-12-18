@@ -1015,6 +1015,236 @@ const TILE_PAINTERS: Record<number, TilePainter> = {
       }
     }
   },
+
+  [ATLAS_TILES.OBSIDIAN]: (put, rand) => {
+    const base = ['#120e1d', '#191329', '#0d0917', '#211836'];
+    const glint = ['#3c2863', '#533587', '#2d1e4a'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const vein = ((x * 3 + y * 5) % 11 === 0 || (x * 7 - y * 2 + 32) % 13 === 0) && rand() > 0.35;
+        put(x, y, vein ? pick(glint, rand) : pick(base, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.NETHERRACK]: (put, rand) => {
+    const flesh = ['#6b2626', '#7a2e2c', '#591e1e', '#873632', '#4c1818'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const crack = (x * 5 + y * 3) % 13 === 0 && rand() > 0.3;
+        put(x, y, crack ? '#381010' : pick(flesh, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.NETHER_PORTAL]: (put, rand) => {
+    const swirls = [
+      'rgba(162, 52, 245, 0.88)',
+      'rgba(194, 92, 255, 0.86)',
+      'rgba(124, 30, 214, 0.84)',
+      'rgba(222, 138, 255, 0.92)',
+    ];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const dx = x - 7.5;
+        const dy = y - 7.5;
+        const ang = Math.atan2(dy, dx);
+        const rad = Math.hypot(dx, dy);
+        const band = Math.floor(rad * 1.1 + ang * 2.1 + 16) % 4;
+        put(x, y, swirls[(band + (rand() > 0.7 ? 1 : 0)) % 4]);
+      }
+    }
+  },
+
+  [ATLAS_TILES.END_STONE]: (put, rand) => {
+    const stone = ['#dfdea3', '#d5d496', '#e8e7b2', '#c7c687', '#ebeab8'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const pore = (x * 7 + y * 5) % 17 === 0 && rand() > 0.35;
+        put(x, y, pore ? '#adaa6d' : pick(stone, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.END_PORTAL_FRAME_TOP]: (put, rand) => {
+    const teal = ['#3d7a72', '#2e635c', '#4a8d84', '#25524c'];
+    const endStone = ['#dfdea3', '#d2d193', '#c7c687'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const outer = x <= 2 || x >= 13 || y <= 2 || y >= 13;
+        const socket = x >= 5 && x <= 10 && y >= 5 && y <= 10;
+        if (outer) {
+          put(x, y, pick(teal, rand));
+        } else if (socket) {
+          const rim = x === 5 || x === 10 || y === 5 || y === 10;
+          put(x, y, rim ? '#1c3e3a' : '#264f49');
+        } else {
+          put(x, y, pick(endStone, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.END_PORTAL_FRAME_SIDE]: (put, rand) => {
+    const teal = ['#3d7a72', '#2e635c', '#4a8d84'];
+    const endStone = ['#dfdea3', '#d2d193', '#c7c687'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        if (y <= 3) {
+          put(x, y, pick(teal, rand));
+        } else if (y === 4 && (x % 4 === 1 || x % 4 === 2)) {
+          put(x, y, '#295750');
+        } else if (y >= 6 && y <= 11 && x >= 4 && x <= 11 && (x === 4 || x === 11 || y === 6 || y === 11)) {
+          put(x, y, '#387068');
+        } else {
+          put(x, y, pick(endStone, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.END_PORTAL]: (put, rand) => {
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const star = rand();
+        if (star > 0.94) put(x, y, 'rgba(130, 245, 255, 0.98)');
+        else if (star > 0.89) put(x, y, 'rgba(196, 130, 255, 0.95)');
+        else if (star > 0.83) put(x, y, 'rgba(54, 142, 168, 0.92)');
+        else put(x, y, 'rgba(6, 5, 16, 0.96)');
+      }
+    }
+  },
+
+  [ATLAS_TILES.DRAGON_EGG]: (put, rand) => {
+    const shell = ['#0f0b14', '#181121', '#09070d', '#21162e'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const spot = (x * 5 + y * 7) % 13 === 0 && rand() > 0.35;
+        put(x, y, spot ? '#c038e8' : pick(shell, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.ENCHANTING_TOP]: (put, rand) => {
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const border = x <= 1 || x >= 14 || y <= 1 || y >= 14;
+        const corner = (x <= 2 || x >= 13) && (y <= 2 || y >= 13);
+        const trim = x === 2 || x === 13 || y === 2 || y === 13;
+        if (corner) put(x, y, '#3bf0f0');
+        else if (border) put(x, y, rand() > 0.5 ? '#1b1429' : '#120d1c');
+        else if (trim) put(x, y, '#f2c94c');
+        else put(x, y, rand() > 0.45 ? '#a81c28' : '#8f1520');
+      }
+    }
+  },
+
+  [ATLAS_TILES.ENCHANTING_SIDE]: (put, rand) => {
+    TILE_PAINTERS[ATLAS_TILES.OBSIDIAN](put, rand);
+    for (let x = 0; x < 16; x++) {
+      // Crimson cloth drape at top
+      const drapeLen = x === 0 || x === 15 ? 4 : x >= 5 && x <= 10 ? 7 : 5;
+      for (let y = 0; y < drapeLen; y++) {
+        put(x, y, y === drapeLen - 1 ? '#f2c94c' : rand() > 0.5 ? '#a81c28' : '#8a1420');
+      }
+    }
+    // Embedded cyan diamond corners
+    put(1, 7, '#42f5f5');
+    put(2, 7, '#1cb8c4');
+    put(13, 7, '#1cb8c4');
+    put(14, 7, '#42f5f5');
+  },
+
+  [ATLAS_TILES.FARMLAND_DRY]: (put, rand) => {
+    const soil = ['#966742', '#875b39', '#a3724b', '#7a5031'];
+    for (let y = 0; y < 16; y++) {
+      const furrow = y % 4 === 0;
+      for (let x = 0; x < 16; x++) {
+        put(x, y, furrow ? '#5e3c23' : pick(soil, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.FARMLAND_WET]: (put, rand) => {
+    const wet = ['#4f301b', '#442816', '#5b3820', '#3a2212'];
+    for (let y = 0; y < 16; y++) {
+      const furrow = y % 4 === 0;
+      for (let x = 0; x < 16; x++) {
+        put(x, y, furrow ? '#26140a' : pick(wet, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.WHEAT_0]: (put, rand) => {
+    const greens = ['#4da62e', '#62c23c', '#3c8722'];
+    for (const x of [2, 5, 8, 11, 13]) {
+      const h = 3 + Math.floor(rand() * 3);
+      for (let y = 16 - h; y < 16; y++) {
+        put(x, y, pick(greens, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.WHEAT_1]: (put, rand) => {
+    const greens = ['#52ad30', '#69c742', '#3f8c23'];
+    for (const x of [2, 4, 6, 8, 10, 12, 14]) {
+      const top = 7 + Math.floor(rand() * 3);
+      for (let y = top; y < 16; y++) {
+        put(x, y, y === top ? '#8be05a' : pick(greens, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.WHEAT_2]: (put, rand) => {
+    const stalks = ['#7fb832', '#94cc3d', '#689e25'];
+    const heads = ['#d9c848', '#c7b838'];
+    for (const x of [1, 3, 5, 7, 9, 11, 13, 14]) {
+      const top = 3 + Math.floor(rand() * 3);
+      for (let y = top; y < 16; y++) {
+        put(x, y, y < top + 3 ? pick(heads, rand) : pick(stalks, rand));
+      }
+    }
+  },
+
+  [ATLAS_TILES.WHEAT_3]: (put, rand) => {
+    const gold = ['#f2c938', '#e3b324', '#ffe066', '#c99718'];
+    const stem = ['#c49d2b', '#a88320'];
+    for (const x of [1, 3, 5, 7, 9, 11, 13, 14]) {
+      const top = 1 + Math.floor(rand() * 2);
+      for (let y = top; y < 16; y++) {
+        const isHead = y <= top + 6;
+        put(x, y, isHead ? pick(gold, rand) : pick(stem, rand));
+        if (isHead && x + 1 < 16 && y % 2 === 0) {
+          put(x + 1, y, pick(gold, rand));
+        }
+      }
+    }
+  },
+
+  [ATLAS_TILES.FIRE]: (put, rand) => {
+    // Multi-tongue roaring flame tile (transparent upper sky, hot white/yellow base -> orange -> crimson tips)
+    const tipHeights = [10, 8, 5, 3, 6, 9, 4, 2, 3, 6, 8, 5, 2, 4, 7, 10];
+    for (let x = 0; x < 16; x++) {
+      const topY = tipHeights[x] + (rand() < 0.35 ? 1 : 0);
+      for (let y = topY; y < 16; y++) {
+        const t = (y - topY) / Math.max(1, 15 - topY);
+        if (y === topY && rand() < 0.25) continue;
+        if (t < 0.22) {
+          put(x, y, rand() < 0.5 ? '#ef4444' : '#f97316');
+        } else if (t < 0.54) {
+          put(x, y, rand() < 0.55 ? '#fb923c' : '#f97316');
+        } else if (t < 0.82) {
+          put(x, y, rand() < 0.6 ? '#fde047' : '#facc15');
+        } else {
+          put(x, y, rand() < 0.55 ? '#fffbeb' : '#fef08a');
+        }
+      }
+    }
+    // Floating embers above flame tips
+    put(3, 1, '#fb923c');
+    put(7, 0, '#fde047');
+    put(12, 1, '#ef4444');
+  },
 };
 
 export interface AtlasBundle {
@@ -1195,6 +1425,20 @@ function generateItemIcons(atlas: HTMLCanvasElement): Record<BlockId, string> {
       ctx.strokeStyle = '#181410';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(21, 18, 6, 24);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Fire) {
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(10, 22, 28, 20);
+      ctx.fillRect(14, 14, 20, 14);
+      ctx.fillRect(19, 8, 10, 10);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(14, 24, 20, 16);
+      ctx.fillRect(18, 16, 12, 12);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(19, 30, 10, 10);
       icons[id] = c.toDataURL('image/png');
       continue;
     }
@@ -1631,6 +1875,293 @@ function generateItemIcons(atlas: HTMLCanvasElement): Record<BlockId, string> {
       continue;
     }
 
+    if (id === BlockId.Bow) {
+      // Curved wooden bow limbs & taut bowstring
+      ctx.strokeStyle = '#6b421f';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(21, 25, 16, -Math.PI * 0.48, Math.PI * 0.42);
+      ctx.stroke();
+      ctx.strokeStyle = '#a8713c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(21, 25, 15.5, -Math.PI * 0.46, Math.PI * 0.40);
+      ctx.stroke();
+      ctx.strokeStyle = '#e8e4d8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(22, 9);
+      ctx.lineTo(14, 24);
+      ctx.lineTo(25, 40);
+      ctx.stroke();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Arrow) {
+      ctx.save();
+      ctx.translate(24, 24);
+      ctx.rotate(-Math.PI / 4);
+      // Shaft
+      ctx.fillStyle = '#8b5e34';
+      ctx.fillRect(-16, -1.5, 29, 3);
+      // Stone/iron arrowhead
+      ctx.fillStyle = '#c8d0d9';
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(10, -5);
+      ctx.lineTo(12, 0);
+      ctx.lineTo(10, 5);
+      ctx.closePath();
+      ctx.fill();
+      // White feather fletching
+      ctx.fillStyle = '#f5f5f5';
+      ctx.fillRect(-19, -5, 8, 3);
+      ctx.fillRect(-19, 2, 8, 3);
+      ctx.restore();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Shield) {
+      // Classic wooden kite shield with iron trim & center boss
+      ctx.fillStyle = '#5c6670';
+      ctx.fillRect(10, 6, 28, 34);
+      ctx.fillRect(14, 40, 20, 4);
+      ctx.fillStyle = '#9aa5b0';
+      ctx.fillRect(11, 7, 26, 32);
+      ctx.fillStyle = '#a37541';
+      ctx.fillRect(14, 10, 20, 26);
+      ctx.fillStyle = '#8a6032';
+      ctx.fillRect(14, 18, 20, 2);
+      ctx.fillRect(14, 27, 20, 2);
+      // Iron center rivet & border sheen
+      ctx.fillStyle = '#dce3eb';
+      ctx.fillRect(21, 20, 6, 6);
+      ctx.fillStyle = '#6c7782';
+      ctx.fillRect(22, 21, 4, 4);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.RawBeef || id === BlockId.CookedBeef) {
+      const cooked = id === BlockId.CookedBeef;
+      ctx.fillStyle = cooked ? '#4a2414' : '#7a1919';
+      ctx.fillRect(9, 13, 30, 22);
+      ctx.fillStyle = cooked ? '#7b3f23' : '#c93434';
+      ctx.fillRect(11, 15, 26, 18);
+      ctx.fillStyle = cooked ? '#9a5430' : '#f0a8a8';
+      ctx.fillRect(15, 19, 14, 4);
+      ctx.fillRect(22, 25, 10, 3);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.RawChicken || id === BlockId.CookedChicken) {
+      const cooked = id === BlockId.CookedChicken;
+      ctx.fillStyle = cooked ? '#8c4b18' : '#cfa092';
+      ctx.fillRect(11, 14, 22, 18);
+      ctx.fillStyle = cooked ? '#c97a2f' : '#f2c7ba';
+      ctx.fillRect(13, 16, 18, 14);
+      // Drumstick bone
+      ctx.fillStyle = '#f2ede0';
+      ctx.fillRect(31, 24, 9, 5);
+      ctx.fillRect(37, 22, 4, 9);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Bread) {
+      ctx.fillStyle = '#7c4e1c';
+      ctx.fillRect(7, 17, 34, 16);
+      ctx.fillStyle = '#c98a3b';
+      ctx.fillRect(9, 15, 30, 15);
+      ctx.fillStyle = '#e5b163';
+      ctx.fillRect(13, 17, 6, 4);
+      ctx.fillRect(22, 17, 6, 4);
+      ctx.fillRect(31, 17, 5, 4);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.RottenFlesh) {
+      ctx.fillStyle = '#5c3c1e';
+      ctx.fillRect(10, 12, 28, 24);
+      ctx.fillStyle = '#8b572a';
+      ctx.fillRect(12, 14, 24, 20);
+      ctx.fillStyle = '#6e8c3a';
+      ctx.fillRect(15, 17, 7, 6);
+      ctx.fillRect(26, 24, 6, 6);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Gunpowder) {
+      ctx.fillStyle = '#3c3e42';
+      ctx.fillRect(12, 22, 24, 15);
+      ctx.fillRect(16, 16, 16, 8);
+      ctx.fillStyle = '#686b70';
+      ctx.fillRect(15, 22, 18, 11);
+      ctx.fillRect(19, 18, 10, 6);
+      ctx.fillStyle = '#92969c';
+      ctx.fillRect(20, 20, 4, 4);
+      ctx.fillRect(26, 26, 4, 4);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Bone) {
+      ctx.save();
+      ctx.translate(24, 24);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = '#c8c3b4';
+      ctx.fillRect(-15, -3.5, 30, 7);
+      ctx.fillStyle = '#f2eee2';
+      ctx.fillRect(-14, -2.5, 28, 5);
+      ctx.fillRect(-18, -6, 6, 5);
+      ctx.fillRect(-18, 1, 6, 5);
+      ctx.fillRect(12, -6, 6, 5);
+      ctx.fillRect(12, 1, 6, 5);
+      ctx.restore();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.String) {
+      ctx.strokeStyle = '#c8ccd2';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(12, 36);
+      ctx.bezierCurveTo(10, 20, 34, 28, 36, 12);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.SpiderEye) {
+      ctx.fillStyle = '#3d0c18';
+      ctx.fillRect(12, 14, 24, 20);
+      ctx.fillStyle = '#a81934';
+      ctx.fillRect(14, 16, 20, 16);
+      ctx.fillStyle = '#38c94b';
+      ctx.fillRect(14, 14, 8, 6);
+      ctx.fillStyle = '#ff6b86';
+      ctx.fillRect(24, 20, 6, 5);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Feather) {
+      ctx.save();
+      ctx.translate(24, 24);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = '#d4d8de';
+      ctx.fillRect(-6, -7, 22, 14);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-4, -5, 18, 10);
+      ctx.fillStyle = '#a6adb8';
+      ctx.fillRect(-18, -1.5, 34, 3);
+      ctx.restore();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Leather) {
+      ctx.fillStyle = '#6b381d';
+      ctx.fillRect(10, 12, 28, 25);
+      ctx.fillRect(8, 15, 32, 19);
+      ctx.fillStyle = '#a85e34';
+      ctx.fillRect(12, 14, 24, 21);
+      ctx.fillStyle = '#c97b4c';
+      ctx.fillRect(15, 17, 13, 12);
+      ctx.fillStyle = '#e09a6c';
+      ctx.fillRect(17, 19, 6, 5);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (def.armorSlot) {
+      const palette =
+        def.armorMaterial === 'diamond'
+          ? { dark: '#117a8a', mid: '#2fd8e0', light: '#9ffafa', trim: '#0d4a54' }
+          : def.armorMaterial === 'iron'
+            ? { dark: '#6d7782', mid: '#bcc5cf', light: '#f0f5fa', trim: '#383f47' }
+            : { dark: '#5e3119', mid: '#9c5630', light: '#c97b4d', trim: '#381b0c' };
+
+      if (def.armorSlot === 'helmet') {
+        ctx.fillStyle = palette.trim;
+        ctx.fillRect(10, 11, 28, 24);
+        ctx.fillStyle = palette.dark;
+        ctx.fillRect(11, 12, 26, 22);
+        ctx.fillStyle = palette.mid;
+        ctx.fillRect(13, 14, 22, 14);
+        ctx.fillRect(13, 24, 6, 9);
+        ctx.fillRect(29, 24, 6, 9);
+        // Clear face opening
+        ctx.clearRect(19, 24, 10, 11);
+        ctx.fillStyle = palette.light;
+        ctx.fillRect(15, 15, 10, 5);
+      } else if (def.armorSlot === 'chestplate') {
+        ctx.fillStyle = palette.trim;
+        ctx.fillRect(7, 10, 10, 15);
+        ctx.fillRect(31, 10, 10, 15);
+        ctx.fillRect(13, 10, 22, 29);
+        ctx.clearRect(19, 9, 10, 6);
+        ctx.fillStyle = palette.dark;
+        ctx.fillRect(8, 11, 8, 13);
+        ctx.fillRect(32, 11, 8, 13);
+        ctx.fillRect(14, 11, 20, 27);
+        ctx.clearRect(19, 10, 10, 6);
+        ctx.fillStyle = palette.mid;
+        ctx.fillRect(10, 13, 6, 9);
+        ctx.fillRect(32, 13, 6, 9);
+        ctx.fillRect(16, 17, 16, 19);
+        ctx.fillStyle = palette.light;
+        ctx.fillRect(18, 19, 6, 11);
+      } else if (def.armorSlot === 'leggings') {
+        ctx.fillStyle = palette.trim;
+        ctx.fillRect(12, 9, 24, 12);
+        ctx.fillRect(12, 19, 10, 20);
+        ctx.fillRect(26, 19, 10, 20);
+        ctx.fillStyle = palette.dark;
+        ctx.fillRect(13, 10, 22, 10);
+        ctx.fillRect(13, 19, 8, 19);
+        ctx.fillRect(27, 19, 8, 19);
+        ctx.fillStyle = palette.mid;
+        ctx.fillRect(15, 12, 18, 7);
+        ctx.fillRect(15, 19, 5, 17);
+        ctx.fillRect(28, 19, 5, 17);
+        ctx.fillStyle = palette.light;
+        ctx.fillRect(16, 13, 8, 4);
+      } else {
+        // Boots
+        ctx.fillStyle = palette.trim;
+        ctx.fillRect(9, 17, 12, 21);
+        ctx.fillRect(7, 30, 14, 9);
+        ctx.fillRect(27, 17, 12, 21);
+        ctx.fillRect(27, 30, 14, 9);
+        ctx.fillStyle = palette.dark;
+        ctx.fillRect(10, 18, 10, 19);
+        ctx.fillRect(8, 31, 12, 7);
+        ctx.fillRect(28, 18, 10, 19);
+        ctx.fillRect(28, 31, 12, 7);
+        ctx.fillStyle = palette.mid;
+        ctx.fillRect(12, 20, 6, 14);
+        ctx.fillRect(10, 32, 8, 4);
+        ctx.fillRect(30, 20, 6, 14);
+        ctx.fillRect(30, 32, 8, 4);
+        ctx.fillStyle = palette.light;
+        ctx.fillRect(13, 21, 3, 6);
+        ctx.fillRect(31, 21, 3, 6);
+      }
+
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
     if (id === BlockId.Shears) {
       // Crossed iron scissor blades & dark metal grips
       ctx.fillStyle = '#5c6470';
@@ -1663,18 +2194,195 @@ function generateItemIcons(atlas: HTMLCanvasElement): Record<BlockId, string> {
       continue;
     }
 
-    // Tools: Pickaxes, Swords, Shovels (Wood / Stone / Iron)
+    if (id === BlockId.FlintAndSteel) {
+      // Curved steel C-striker + dark flint shard + warm spark
+      ctx.strokeStyle = '#9aa5b2';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(20, 24, 11, Math.PI * 0.4, Math.PI * 1.65);
+      ctx.stroke();
+      ctx.strokeStyle = '#dce4ed';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#2d3138';
+      ctx.beginPath();
+      ctx.moveTo(28, 16);
+      ctx.lineTo(39, 24);
+      ctx.lineTo(34, 37);
+      ctx.lineTo(25, 31);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffbf36';
+      ctx.fillRect(24, 10, 4, 4);
+      ctx.fillStyle = '#fff099';
+      ctx.fillRect(28, 8, 3, 3);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.EnderPearl) {
+      ctx.fillStyle = '#093330';
+      ctx.beginPath();
+      ctx.arc(24, 24, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#126e65';
+      ctx.beginPath();
+      ctx.arc(24, 24, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#25b8a4';
+      ctx.beginPath();
+      ctx.arc(22, 22, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#99fff0';
+      ctx.fillRect(17, 15, 5, 5);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.EyeOfEnder) {
+      ctx.fillStyle = '#0c4536';
+      ctx.beginPath();
+      ctx.arc(24, 24, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22a66f';
+      ctx.beginPath();
+      ctx.arc(24, 24, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7bf59b';
+      ctx.beginPath();
+      ctx.arc(24, 24, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Vertical slit pupil
+      ctx.fillStyle = '#0a1412';
+      ctx.fillRect(22, 14, 4, 20);
+      ctx.fillStyle = '#e0ffeb';
+      ctx.fillRect(17, 16, 4, 4);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Book) {
+      ctx.fillStyle = '#4f2c14';
+      ctx.fillRect(11, 8, 26, 32);
+      ctx.fillStyle = '#7c4824';
+      ctx.fillRect(13, 10, 22, 28);
+      ctx.fillStyle = '#f2ead3';
+      ctx.fillRect(15, 34, 20, 4);
+      ctx.fillRect(33, 12, 3, 24);
+      ctx.fillStyle = '#d4a948';
+      ctx.fillRect(15, 14, 16, 3);
+      ctx.fillRect(15, 21, 12, 2);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.WheatSeeds) {
+      const seeds = [
+        [15, 22], [22, 16], [29, 21], [19, 29], [27, 29], [23, 23],
+      ];
+      for (const [sx, sy] of seeds) {
+        ctx.fillStyle = '#3b7d22';
+        ctx.fillRect(sx, sy, 6, 5);
+        ctx.fillStyle = '#75cf4a';
+        ctx.fillRect(sx + 1, sy + 1, 4, 3);
+      }
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Wheat || id === BlockId.WheatCrop) {
+      ctx.save();
+      ctx.translate(24, 24);
+      ctx.rotate(-0.45);
+      // Golden wheat bundle
+      ctx.fillStyle = '#a8821d';
+      ctx.fillRect(-14, -4, 16, 8);
+      ctx.fillStyle = '#e8bf35';
+      ctx.fillRect(-4, -8, 20, 16);
+      ctx.fillStyle = '#ffe575';
+      ctx.fillRect(0, -6, 14, 4);
+      ctx.fillRect(2, 1, 13, 4);
+      // Twine tie
+      ctx.fillStyle = '#754c24';
+      ctx.fillRect(-6, -6, 4, 12);
+      ctx.restore();
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.Bucket || id === BlockId.WaterBucket || id === BlockId.LavaBucket) {
+      // Metallic iron bucket
+      ctx.fillStyle = '#5c646e';
+      ctx.beginPath();
+      ctx.moveTo(10, 15);
+      ctx.lineTo(38, 15);
+      ctx.lineTo(34, 40);
+      ctx.lineTo(14, 40);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#aeb7c2';
+      ctx.beginPath();
+      ctx.moveTo(12, 17);
+      ctx.lineTo(36, 17);
+      ctx.lineTo(32, 38);
+      ctx.lineTo(16, 38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e4ebf2';
+      ctx.fillRect(15, 20, 4, 15);
+      // Rim & handle
+      ctx.strokeStyle = '#7d8691';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(24, 16, 11, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      // Contents
+      if (id === BlockId.WaterBucket) {
+        ctx.fillStyle = '#2989e8';
+        ctx.fillRect(12, 13, 24, 7);
+        ctx.fillStyle = '#78c8ff';
+        ctx.fillRect(15, 14, 14, 3);
+      } else if (id === BlockId.LavaBucket) {
+        ctx.fillStyle = '#f24b0f';
+        ctx.fillRect(12, 13, 24, 7);
+        ctx.fillStyle = '#ffcf38';
+        ctx.fillRect(15, 14, 14, 3);
+      } else {
+        ctx.fillStyle = '#383e45';
+        ctx.fillRect(13, 14, 22, 4);
+      }
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    if (id === BlockId.DragonEgg) {
+      ctx.fillStyle = '#0c0812';
+      ctx.fillRect(18, 7, 12, 6);
+      ctx.fillRect(14, 13, 20, 8);
+      ctx.fillRect(11, 21, 26, 14);
+      ctx.fillRect(14, 35, 20, 6);
+      ctx.fillStyle = '#241736';
+      ctx.fillRect(16, 15, 16, 18);
+      ctx.fillStyle = '#d147f5';
+      ctx.fillRect(17, 18, 4, 4);
+      ctx.fillRect(27, 25, 4, 4);
+      ctx.fillRect(20, 31, 4, 3);
+      icons[id] = c.toDataURL('image/png');
+      continue;
+    }
+
+    // Tools: Pickaxes, Axes, Swords, Shovels, Hoes (Wood / Stone / Iron)
     if (def.toolKind) {
       const headMain =
-        id === BlockId.WoodPickaxe || id === BlockId.WoodSword || id === BlockId.WoodShovel
+        id === BlockId.WoodPickaxe || id === BlockId.WoodSword || id === BlockId.WoodShovel || id === BlockId.WoodAxe || id === BlockId.WoodHoe
           ? '#b5884e'
-          : id === BlockId.StonePickaxe || id === BlockId.StoneSword || id === BlockId.StoneShovel
+          : id === BlockId.StonePickaxe || id === BlockId.StoneSword || id === BlockId.StoneShovel || id === BlockId.StoneAxe || id === BlockId.StoneHoe
             ? '#8d9299'
             : '#dce3eb';
       const headDark =
-        id === BlockId.WoodPickaxe || id === BlockId.WoodSword || id === BlockId.WoodShovel
+        id === BlockId.WoodPickaxe || id === BlockId.WoodSword || id === BlockId.WoodShovel || id === BlockId.WoodAxe || id === BlockId.WoodHoe
           ? '#7a562a'
-          : id === BlockId.StonePickaxe || id === BlockId.StoneSword || id === BlockId.StoneShovel
+          : id === BlockId.StonePickaxe || id === BlockId.StoneSword || id === BlockId.StoneShovel || id === BlockId.StoneAxe || id === BlockId.StoneHoe
             ? '#5a5f66'
             : '#8c96a1';
 
@@ -1694,6 +2402,20 @@ function generateItemIcons(atlas: HTMLCanvasElement): Record<BlockId, string> {
         ctx.fillRect(7, -13, 5, 26);
         ctx.fillRect(3, -15, 4, 5);
         ctx.fillRect(3, 10, 4, 5);
+      } else if (def.toolKind === 'axe') {
+        ctx.fillStyle = headDark;
+        ctx.fillRect(5, -14, 10, 17);
+        ctx.fillRect(2, -12, 5, 11);
+        ctx.fillStyle = headMain;
+        ctx.fillRect(6, -12, 8, 13);
+        ctx.fillRect(3, -10, 4, 7);
+      } else if (def.toolKind === 'hoe') {
+        ctx.fillStyle = headDark;
+        ctx.fillRect(6, -15, 7, 18);
+        ctx.fillRect(2, -15, 6, 6);
+        ctx.fillStyle = headMain;
+        ctx.fillRect(7, -13, 5, 14);
+        ctx.fillRect(3, -13, 5, 4);
       } else if (def.toolKind === 'sword') {
         // Crossguard
         ctx.fillStyle = '#5c3c1e';

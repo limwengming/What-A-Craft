@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { Award, CheckCircle2, Lock } from 'lucide-react';
-import { ADVANCEMENT_TIER_META, ADVANCEMENTS, BlockId, WorldStats } from '../game/blocks';
+import {
+  ADVANCEMENT_TIER_META,
+  ADVANCEMENTS,
+  BlockId,
+  Difficulty,
+  getDifficultyLabel,
+  WorldStats,
+} from '../game/blocks';
 import { EngineSettings } from '../game/VoxelEngine';
 import { OptionsPanel } from './OptionsPanel';
 
@@ -10,13 +17,18 @@ interface PauseModalProps {
   worldName: string;
   seed: string;
   settings: EngineSettings;
+  difficulty?: Difficulty;
+  difficultyDisabled?: boolean;
+  onChangeDifficulty?: (next: Difficulty) => void;
   isFullscreen: boolean;
   stats: WorldStats;
   unlockedAdvancements: string[];
   blockIcons: Record<BlockId, string>;
+  hidden?: boolean;
   onResume: () => void;
   onUpdateSettings: (partial: Partial<EngineSettings>) => void;
   onToggleFullscreen: () => void;
+  onOpenHudEditor?: () => void;
   onSaveAndQuit: () => void;
   onUiHover: () => void;
   onUiClick: () => void;
@@ -43,18 +55,27 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   worldName,
   seed,
   settings,
+  difficulty,
+  difficultyDisabled = false,
+  onChangeDifficulty,
   isFullscreen,
   stats,
   unlockedAdvancements,
   blockIcons,
+  hidden = false,
   onResume,
   onUpdateSettings,
   onToggleFullscreen,
+  onOpenHudEditor,
   onSaveAndQuit,
   onUiHover,
   onUiClick,
 }) => {
   const [view, setView] = useState<PauseSubView>('menu');
+
+  if (hidden) {
+    return null;
+  }
 
   if (view === 'advancements') {
     return (
@@ -138,6 +159,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     const rows: Array<[string, string]> = [
       ['World Name', worldName],
       ['World Seed', seed],
+      ['Difficulty', getDifficultyLabel(difficulty ?? settings.difficulty)],
       ['Blocks Broken', String(stats.blocksBroken)],
       ['Blocks Placed', String(stats.blocksPlaced)],
       ['Items Crafted', String(stats.itemsCrafted)],
@@ -203,9 +225,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <div className="mt-2.5 sm:mt-4">
             <OptionsPanel
               settings={settings}
+              difficulty={difficulty}
+              difficultyDisabled={difficultyDisabled}
+              onChangeDifficulty={onChangeDifficulty}
               isFullscreen={isFullscreen}
               onUpdateSettings={onUpdateSettings}
               onToggleFullscreen={onToggleFullscreen}
+              onOpenHudEditor={onOpenHudEditor}
               onUiHover={onUiHover}
               onUiClick={onUiClick}
             />

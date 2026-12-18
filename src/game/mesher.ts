@@ -29,12 +29,21 @@ export interface RedstonePropPlacement {
   id: BlockId.RedstoneDust | BlockId.Lever | BlockId.PressurePlate;
 }
 
+export interface ChestPlacement {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  chestType: number; // 0=single, 1=left, 2=right
+}
+
 export interface ChunkMeshResult {
   opaque: THREE.BufferGeometry | null;
   translucent: THREE.BufferGeometry | null;
   cutout?: THREE.BufferGeometry | null;
   torches: TorchPlacement[];
   redstoneProps: RedstonePropPlacement[];
+  chests: ChestPlacement[];
 }
 
 // ============================================================================
@@ -44,8 +53,8 @@ const PAD_XZ = CHUNK_SIZE + 2; // 18 (1-voxel border on -X, +X, -Z, +Z)
 const PAD_Y = CHUNK_HEIGHT + 2; // 66 (1-voxel border on -Y, +Y)
 const _padBlocks = new Uint8Array(PAD_XZ * PAD_Y * PAD_XZ);
 
-// Packed lookup tables indexed by BlockId (0..127) to avoid object dereferences in hot loops
-const MAX_BLOCK_ID = 128;
+// Packed lookup tables indexed by BlockId (0..255) to avoid object dereferences in hot loops
+const MAX_BLOCK_ID = 256;
 const _blkSolid = new Uint8Array(MAX_BLOCK_ID);
 const _blkTransparent = new Uint8Array(MAX_BLOCK_ID);
 const _blkOpaqueOccluder = new Uint8Array(MAX_BLOCK_ID);
@@ -69,12 +78,12 @@ for (let id = 0; id < MAX_BLOCK_ID; id++) {
   _blkTileFront[id] = def.tiles.front ?? def.tiles.side;
 }
 
-// Pre-computed tile UV origin & size cache (tiles 0..127) to eliminate array allocation per quad
-const _tileU = new Float32Array(128);
-const _tileV = new Float32Array(128);
-const _tileW = new Float32Array(128);
-const _tileH = new Float32Array(128);
-for (let t = 0; t < 128; t++) {
+// Pre-computed tile UV origin & size cache (tiles 0..255) to eliminate array allocation per quad
+const _tileU = new Float32Array(256);
+const _tileV = new Float32Array(256);
+const _tileW = new Float32Array(256);
+const _tileH = new Float32Array(256);
+for (let t = 0; t < 256; t++) {
   const [tu, tv, tw, th] = tileAtlasOriginAndSize(t);
   _tileU[t] = tu;
   _tileV[t] = tv;
@@ -209,6 +218,7 @@ function fillPaddedChunk(
   cz: number,
   torches: TorchPlacement[],
   redstoneProps: RedstonePropPlacement[],
+  chests: ChestPlacement[],
 ): boolean {
   const center = world.getChunkData(cx, cz);
   if (!center) return false;
@@ -217,7 +227,7 @@ function fillPaddedChunk(
   const baseX = cx * CHUNK_SIZE;
   const baseZ = cz * CHUNK_SIZE;
 
-  // Copy 16x64x16 center chunk directly & collect torches + redstone props in the same pass
+  // Copy 16x64x16 center chunk directly & collect torches + redstone props + chests in the same pass
   for (let y = 0; y < CHUNK_HEIGHT; y++) {
     const py = y + 1;
     const srcYOff = y * CHUNK_SIZE * CHUNK_SIZE;
@@ -247,6 +257,17 @@ function fillPaddedChunk(
             y,
             z: baseZ + lz,
             id,
+          });
+        } else if (id === BlockId.Chest) {
+          const wx = baseX + lx;
+          const wz = baseZ + lz;
+          const st = world.getBlockState(wx, y, wz);
+          chests.push({
+            x: wx,
+            y,
+            z: wz,
+            facing: st & 3,
+            chestType: (st >> 2) & 3,
           });
         }
       }
@@ -352,9 +373,10 @@ export function buildChunkGeometry(world: VoxelWorld, cx: number, cz: number): C
   _cutoutBuilder.reset();
   const torches: TorchPlacement[] = [];
   const redstoneProps: RedstonePropPlacement[] = [];
+  const chests: ChestPlacement[] = [];
 
-  if (!fillPaddedChunk(world, cx, cz, torches, redstoneProps)) {
-    return { opaque: null, translucent: null, cutout: null, torches, redstoneProps };
+  if (!fillPaddedChunk(world, cx, cz, torches, redstoneProps, chests)) {
+    return { opaque: null, translucent: null, cutout: null, torches, redstoneProps, chests };
   }
 
   const lightGrid = computeChunkLightGrid(world, cx, cz);
@@ -401,7 +423,7 @@ export function buildChunkGeometry(world: VoxelWorld, cx: number, cz: number): C
           const id = _padBlocks[padIndex(px, py, pz)];
           if (id === 0 || _blkNonCube[id]) continue;
           if (
-            id === BlockId.Water &&
+            (id === BlockId.Water || id === BlockId.Lava) &&
             world.blockStates.size > 0 &&
             world.getBlockState(baseX + lx, ly, baseZ + lz) !== 0
           ) {
@@ -554,6 +576,7 @@ export function buildChunkGeometry(world: VoxelWorld, cx: number, cz: number): C
     cutout: _cutoutBuilder.finalize(),
     torches,
     redstoneProps,
+    chests,
   };
 }
 
@@ -871,7 +894,7 @@ function sampleSurroundingLight(
   return { skyNorm: maxSky / 15, blkNorm: maxBlk / 15 };
 }
 
-/** Emits two crossed double-sided vertical quads inside a voxel for Cobweb and Sugar Cane */
+/** Emits two crossed double-sided vertical quads inside a voxel for Cobweb, Sugar Cane, and Wheat Crops */
 function emitCrossedQuads(
   builder: TypedGeomBuilder,
   lx: number,
@@ -881,6 +904,7 @@ function emitCrossedQuads(
   tileIdx: number,
   skyNorm: number,
   blkNorm: number,
+  height = 1.0,
 ): void {
   builder.ensureCapacity(8, 12);
   const x0 = lx + inset;
@@ -888,7 +912,7 @@ function emitCrossedQuads(
   const z0 = lz + inset;
   const z1 = lz + 1 - inset;
   const y0 = y;
-  const y1 = y + 1;
+  const y1 = y + height;
 
   const tu = _tileU[tileIdx];
   const tv = _tileV[tileIdx];
@@ -948,9 +972,10 @@ function emitCrossedQuads(
   emitDiag(x1, z0, x0, z1, 0.707, 0.707);
 }
 
-/** Emits exposed translucent faces for a variable-height flowing water cell */
-function emitFlowingWaterCell(
+/** Emits exposed faces for a variable-height flowing water or lava cell */
+function emitFlowingFluidCell(
   world: VoxelWorld,
+  fluidId: BlockId.Water | BlockId.Lava,
   wx: number,
   y: number,
   wz: number,
@@ -963,10 +988,13 @@ function emitFlowingWaterCell(
   skyNorm: number,
   blkNorm: number,
 ): void {
+  const isLava = fluidId === BlockId.Lava;
+  const targetBuilder = isLava ? _opaqueBuilder : _translucentBuilder;
   const falling = (st & 8) !== 0;
   const level = falling ? 0 : (st & 7);
-  const h = falling ? 1.0 : Math.max(0.12, ((8 - level) / 8) * 0.88);
-  const tile = ATLAS_TILES.WATER;
+  const h = falling ? 1.0 : Math.max(0.14, ((8 - level) / 8) * 0.88);
+  const tile = isLava ? ATLAS_TILES.LAVA : ATLAS_TILES.WATER;
+  const effectiveBlk = isLava ? 1.0 : blkNorm;
 
   const nPosY = _padBlocks[padIndex(px, py + 1, pz)];
   const nNegY = _padBlocks[padIndex(px, py - 1, pz)];
@@ -975,11 +1003,11 @@ function emitFlowingWaterCell(
   const nPosX = _padBlocks[padIndex(px + 1, py, pz)];
   const nNegX = _padBlocks[padIndex(px - 1, py, pz)];
 
-  const waterHeightAt = (nid: number, nx: number, ny: number, nz: number): number => {
-    if (nid !== BlockId.Water) return 0;
+  const fluidHeightAt = (nid: number, nx: number, ny: number, nz: number): number => {
+    if (nid !== fluidId) return 0;
     const nst = world.getBlockState(nx, ny, nz);
     if (nst === 0 || (nst & 8) !== 0) return 1.0;
-    return Math.max(0.12, ((8 - (nst & 7)) / 8) * 0.88);
+    return Math.max(0.14, ((8 - (nst & 7)) / 8) * 0.88);
   };
 
   const emitSingleFace = (
@@ -991,25 +1019,25 @@ function emitFlowingWaterCell(
     shade: number,
     vSpan: number,
   ) => {
-    _translucentBuilder.ensureCapacity(4, 6);
-    const base = _translucentBuilder.vertCount;
+    targetBuilder.ensureCapacity(4, 6);
+    const base = targetBuilder.vertCount;
     const pOff = base * 3;
     const uvOff = base * 2;
     const trOff = base * 4;
-    const pos = _translucentBuilder.positions;
+    const pos = targetBuilder.positions;
     pos[pOff + 0] = ax; pos[pOff + 1] = ay; pos[pOff + 2] = az;
     pos[pOff + 3] = bx; pos[pOff + 4] = by; pos[pOff + 5] = bz;
     pos[pOff + 6] = cx; pos[pOff + 7] = cy; pos[pOff + 8] = cz;
     pos[pOff + 9] = dxp; pos[pOff + 10] = dyp; pos[pOff + 11] = dzp;
 
-    const norm = _translucentBuilder.normals;
+    const norm = targetBuilder.normals;
     for (let k = 0; k < 12; k += 3) {
       norm[pOff + k] = nx;
       norm[pOff + k + 1] = ny;
       norm[pOff + k + 2] = nz;
     }
 
-    const uvs = _translucentBuilder.uvs;
+    const uvs = targetBuilder.uvs;
     uvs[uvOff + 0] = 0; uvs[uvOff + 1] = 0;
     uvs[uvOff + 2] = 1; uvs[uvOff + 3] = 0;
     uvs[uvOff + 4] = 1; uvs[uvOff + 5] = vSpan;
@@ -1019,7 +1047,7 @@ function emitFlowingWaterCell(
     const tv = _tileV[tile];
     const tw = _tileW[tile];
     const th = _tileH[tile];
-    const tr = _translucentBuilder.tileRects;
+    const tr = targetBuilder.tileRects;
     for (let k = 0; k < 16; k += 4) {
       tr[trOff + k] = tu;
       tr[trOff + k + 1] = tv;
@@ -1027,39 +1055,40 @@ function emitFlowingWaterCell(
       tr[trOff + k + 3] = th;
     }
 
-    const col = _translucentBuilder.colors;
-    for (let k = 0; k < 12; k++) col[pOff + k] = shade;
+    const col = targetBuilder.colors;
+    const finalShade = isLava ? 1.15 : shade;
+    for (let k = 0; k < 12; k++) col[pOff + k] = finalShade;
 
-    const lg = _translucentBuilder.lights;
+    const lg = targetBuilder.lights;
     for (let k = 0; k < 8; k += 2) {
       lg[uvOff + k] = skyNorm;
-      lg[uvOff + k + 1] = blkNorm;
+      lg[uvOff + k + 1] = effectiveBlk;
     }
 
-    const idx = _translucentBuilder.indices;
-    const iOff = _translucentBuilder.idxCount;
+    const idx = targetBuilder.indices;
+    const iOff = targetBuilder.idxCount;
     idx[iOff + 0] = base; idx[iOff + 1] = base + 1; idx[iOff + 2] = base + 2;
     idx[iOff + 3] = base; idx[iOff + 4] = base + 2; idx[iOff + 5] = base + 3;
-    _translucentBuilder.vertCount += 4;
-    _translucentBuilder.idxCount += 6;
+    targetBuilder.vertCount += 4;
+    targetBuilder.idxCount += 6;
   };
 
-  if (nPosY !== BlockId.Water) {
+  if (nPosY !== fluidId) {
     emitSingleFace(lx, y + h, lz + 1, lx + 1, y + h, lz + 1, lx + 1, y + h, lz, lx, y + h, lz, 0, 1, 0, 1.0, 1.0);
   }
-  if (nNegY !== BlockId.Water && !_blkOpaqueOccluder[nNegY]) {
+  if (nNegY !== fluidId && !_blkOpaqueOccluder[nNegY]) {
     emitSingleFace(lx, y, lz, lx + 1, y, lz, lx + 1, y, lz + 1, lx, y, lz + 1, 0, -1, 0, 0.62, 1.0);
   }
-  if (!_blkOpaqueOccluder[nPosZ] && waterHeightAt(nPosZ, wx, y, wz + 1) < h - 0.001) {
+  if (!_blkOpaqueOccluder[nPosZ] && fluidHeightAt(nPosZ, wx, y, wz + 1) < h - 0.001) {
     emitSingleFace(lx, y, lz + 1, lx + 1, y, lz + 1, lx + 1, y + h, lz + 1, lx, y + h, lz + 1, 0, 0, 1, 0.88, h);
   }
-  if (!_blkOpaqueOccluder[nNegZ] && waterHeightAt(nNegZ, wx, y, wz - 1) < h - 0.001) {
+  if (!_blkOpaqueOccluder[nNegZ] && fluidHeightAt(nNegZ, wx, y, wz - 1) < h - 0.001) {
     emitSingleFace(lx + 1, y, lz, lx, y, lz, lx, y + h, lz, lx + 1, y + h, lz, 0, 0, -1, 0.84, h);
   }
-  if (!_blkOpaqueOccluder[nPosX] && waterHeightAt(nPosX, wx + 1, y, wz) < h - 0.001) {
+  if (!_blkOpaqueOccluder[nPosX] && fluidHeightAt(nPosX, wx + 1, y, wz) < h - 0.001) {
     emitSingleFace(lx + 1, y, lz + 1, lx + 1, y, lz, lx + 1, y + h, lz, lx + 1, y + h, lz + 1, 1, 0, 0, 0.78, h);
   }
-  if (!_blkOpaqueOccluder[nNegX] && waterHeightAt(nNegX, wx - 1, y, wz) < h - 0.001) {
+  if (!_blkOpaqueOccluder[nNegX] && fluidHeightAt(nNegX, wx - 1, y, wz) < h - 0.001) {
     emitSingleFace(lx, y, lz, lx, y, lz + 1, lx, y + h, lz + 1, lx, y + h, lz, -1, 0, 0, 0.75, h);
   }
 }
@@ -1092,12 +1121,12 @@ function emitCustomArchitecturalBlocks(
         const wx = baseX + lx;
         const wz = baseZ + lz;
 
-        if (id === BlockId.Water) {
+        if (id === BlockId.Water || id === BlockId.Lava) {
           if (!hasBlockStates) continue;
           const wst = world.getBlockState(wx, y, wz);
           if (wst === 0) continue;
           const wl = readGridLight(lightGrid, wx, y, wz);
-          emitFlowingWaterCell(world, wx, y, wz, lx, lz, px, py, pz, wst, wl.sky / 15, wl.block / 15);
+          emitFlowingFluidCell(world, id, wx, y, wz, lx, lz, px, py, pz, wst, wl.sky / 15, wl.block / 15);
           continue;
         }
 
@@ -1341,14 +1370,15 @@ function emitCustomArchitecturalBlocks(
             else z0 = lz;
           }
 
-          const topT = ATLAS_TILES.CHEST_TOP;
+          // Static chest base box (y .. y + 0.625); top lid (0.625 .. 0.875) & latch are rendered by ChestLidPool so it hinges smoothly to 70 deg!
+          const rimT = ATLAS_TILES.OAK_PLANKS;
           const sideT = ATLAS_TILES.CHEST_SIDE;
           const frontT = ATLAS_TILES.CHEST_FRONT;
           emitOrientedBox(
             _opaqueBuilder,
-            x0, y, z0, x1, y + 0.875, z1,
-            topT,
-            topT,
+            x0, y, z0, x1, y + 0.625, z1,
+            rimT,
+            sideT,
             facing === 0 ? frontT : sideT,
             facing === 1 ? frontT : sideT,
             facing === 2 ? frontT : sideT,
@@ -1357,28 +1387,6 @@ function emitCustomArchitecturalBlocks(
             blkNorm,
             false,
           );
-
-          // Authentic 3D protruding iron latch clasp (centered on single chest, centered across seam on double chest)
-          const latchT = ATLAS_TILES.CHEST_LATCH;
-          const ly0 = y + 0.4375;
-          const ly1 = y + 0.6875;
-          if (facing === 0 || facing === 1) {
-            const lx0 = chestType === 1 ? lx + 0.9375 : chestType === 2 ? lx : lx + 0.4375;
-            const lx1 = chestType === 1 ? lx + 1 : chestType === 2 ? lx + 0.0625 : lx + 0.5625;
-            if (facing === 0) {
-              emitCustomBox(_opaqueBuilder, lx0, ly0, lz + 1 - m, lx1, ly1, lz + 1, latchT, latchT, latchT, skyNorm, blkNorm);
-            } else {
-              emitCustomBox(_opaqueBuilder, lx0, ly0, lz, lx1, ly1, lz + m, latchT, latchT, latchT, skyNorm, blkNorm);
-            }
-          } else {
-            const lz0 = chestType === 1 ? lz + 0.9375 : chestType === 2 ? lz : lz + 0.4375;
-            const lz1 = chestType === 1 ? lz + 1 : chestType === 2 ? lz + 0.0625 : lz + 0.5625;
-            if (facing === 2) {
-              emitCustomBox(_opaqueBuilder, lx + 1 - m, ly0, lz0, lx + 1, ly1, lz1, latchT, latchT, latchT, skyNorm, blkNorm);
-            } else {
-              emitCustomBox(_opaqueBuilder, lx, ly0, lz0, lx + m, ly1, lz1, latchT, latchT, latchT, skyNorm, blkNorm);
-            }
-          }
         } else if (id === BlockId.RedBed || id === BlockId.RedBedHead) {
           const f = world.getBlockState(wx, y, wz) & 3; // 0=-Z, 1=+Z, 2=-X, 3=+X (direction from foot to head)
           const isHead = id === BlockId.RedBedHead;
@@ -1439,6 +1447,117 @@ function emitCustomArchitecturalBlocks(
         ) {
           const tile = _blkTileTop[id];
           emitCustomBox(_opaqueBuilder, lx, y, lz, lx + 1, y + 0.0625, lz + 1, tile, tile, tile, skyNorm, blkNorm);
+        } else if (id === BlockId.Farmland) {
+          const hydrated = world.getBlockState(wx, y, wz) >= 1;
+          const topT = hydrated ? ATLAS_TILES.FARMLAND_WET : ATLAS_TILES.FARMLAND_DRY;
+          const sideT = ATLAS_TILES.DIRT;
+          emitOrientedBox(
+            _opaqueBuilder,
+            lx, y, lz, lx + 1, y + 0.9375, lz + 1,
+            topT, sideT, sideT, sideT, sideT, sideT,
+            skyNorm, blkNorm, false,
+          );
+        } else if (id === BlockId.WheatCrop) {
+          const stage = Math.max(0, Math.min(3, world.getBlockState(wx, y, wz)));
+          const wheatTiles = [
+            ATLAS_TILES.WHEAT_0,
+            ATLAS_TILES.WHEAT_1,
+            ATLAS_TILES.WHEAT_2,
+            ATLAS_TILES.WHEAT_3,
+          ];
+          const heights = [0.42, 0.64, 0.84, 1.0];
+          emitCrossedQuads(
+            _cutoutBuilder,
+            lx,
+            y - 0.06,
+            lz,
+            0.1,
+            wheatTiles[stage],
+            skyNorm,
+            blkNorm,
+            heights[stage],
+          );
+        } else if (id === BlockId.NetherPortal) {
+          const axisZ = world.getBlockState(wx, y, wz) === 1;
+          const tile = ATLAS_TILES.NETHER_PORTAL;
+          if (axisZ) {
+            emitCustomBox(
+              _translucentBuilder,
+              lx + 0.375, y, lz,
+              lx + 0.625, y + 1, lz + 1,
+              tile, tile, tile, 1.0, 1.0,
+            );
+          } else {
+            emitCustomBox(
+              _translucentBuilder,
+              lx, y, lz + 0.375,
+              lx + 1, y + 1, lz + 0.625,
+              tile, tile, tile, 1.0, 1.0,
+            );
+          }
+        } else if (id === BlockId.EndPortal) {
+          const tile = ATLAS_TILES.END_PORTAL;
+          emitCustomBox(
+            _translucentBuilder,
+            lx, y + 0.12, lz,
+            lx + 1, y + 0.76, lz + 1,
+            tile, tile, tile, 1.0, 1.0,
+          );
+        } else if (id === BlockId.EndPortalFrame) {
+          const hasEye = world.getBlockState(wx, y, wz) >= 1;
+          const topT = ATLAS_TILES.END_PORTAL_FRAME_TOP;
+          const sideT = ATLAS_TILES.END_PORTAL_FRAME_SIDE;
+          const botT = ATLAS_TILES.END_STONE;
+          emitOrientedBox(
+            _opaqueBuilder,
+            lx, y, lz, lx + 1, y + 0.8125, lz + 1,
+            topT, botT, sideT, sideT, sideT, sideT,
+            skyNorm, blkNorm, false,
+          );
+          if (hasEye) {
+            // Glowing emerald-teal Eye of Ender socketed on top of the frame
+            emitCustomBox(
+              _opaqueBuilder,
+              lx + 0.25, y + 0.8125, lz + 0.25,
+              lx + 0.75, y + 1.0, lz + 0.75,
+              ATLAS_TILES.END_PORTAL_FRAME_TOP,
+              ATLAS_TILES.GREEN_WOOL,
+              ATLAS_TILES.GREEN_WOOL,
+              1.0,
+              0.92,
+            );
+          }
+        } else if (id === BlockId.EnchantingTable) {
+          const topT = ATLAS_TILES.ENCHANTING_TOP;
+          const sideT = ATLAS_TILES.ENCHANTING_SIDE;
+          const botT = ATLAS_TILES.OBSIDIAN;
+          emitOrientedBox(
+            _opaqueBuilder,
+            lx, y, lz, lx + 1, y + 0.75, lz + 1,
+            topT, botT, sideT, sideT, sideT, sideT,
+            skyNorm, Math.max(blkNorm, 0.55), false,
+          );
+          // Floating miniature enchanted spellbook hovering above the altar
+          emitCustomBox(
+            _opaqueBuilder,
+            lx + 0.28, y + 0.86, lz + 0.34,
+            lx + 0.72, y + 0.94, lz + 0.66,
+            ATLAS_TILES.WOOL,
+            ATLAS_TILES.RED_WOOL,
+            ATLAS_TILES.RED_WOOL,
+            1.0,
+            0.85,
+          );
+        } else if (id === BlockId.DragonEgg) {
+          const t = ATLAS_TILES.DRAGON_EGG;
+          emitCustomBox(_opaqueBuilder, lx + 0.18, y, lz + 0.18, lx + 0.82, y + 0.25, lz + 0.82, t, t, t, skyNorm, Math.max(blkNorm, 0.5));
+          emitCustomBox(_opaqueBuilder, lx + 0.12, y + 0.25, lz + 0.12, lx + 0.88, y + 0.58, lz + 0.88, t, t, t, skyNorm, Math.max(blkNorm, 0.55));
+          emitCustomBox(_opaqueBuilder, lx + 0.22, y + 0.58, lz + 0.22, lx + 0.78, y + 0.82, lz + 0.78, t, t, t, skyNorm, Math.max(blkNorm, 0.6));
+          emitCustomBox(_opaqueBuilder, lx + 0.34, y + 0.82, lz + 0.34, lx + 0.66, y + 1.0, lz + 0.66, t, t, t, skyNorm, Math.max(blkNorm, 0.7));
+        } else if (id === BlockId.Fire) {
+          // Full-bright crossed flame sheets + slightly inset outer flame curtains for vivid 360-degree fire
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.04, ATLAS_TILES.FIRE, 1.0, 1.0, 0.96);
+          emitCrossedQuads(_cutoutBuilder, lx, y, lz, 0.24, ATLAS_TILES.FIRE, 1.0, 1.0, 0.78);
         }
       }
     }

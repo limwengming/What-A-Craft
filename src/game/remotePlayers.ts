@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlockId } from './blocks';
+import { EntityAabbBox, PLAYER_HALF_WIDTH, PLAYER_HEIGHT } from './physics';
 import { mapBoxGeometryToBlock } from './textures';
 
 export interface RemotePlayerSnapshot {
@@ -22,6 +23,8 @@ interface RemoteSteveRig {
   isAdmin: boolean;
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  torsoMesh: THREE.Mesh;
+  headBoxMesh: THREE.Mesh;
   headPivot: THREE.Group;
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
@@ -46,6 +49,7 @@ interface RemoteSteveRig {
   heldBlockId: number;
   swingPhase: number;
   swingAmp: number;
+  hurtFlash: number;
 }
 
 function shortestAngleDiff(from: number, to: number): number {
@@ -128,6 +132,7 @@ export class RemotePlayerPool {
   private readonly eyeWhiteMat: THREE.MeshStandardMaterial;
   private readonly eyePupilMat: THREE.MeshStandardMaterial;
   private readonly atlasBlockMat: THREE.MeshStandardMaterial;
+  private readonly hurtFlashMat: THREE.MeshStandardMaterial;
 
   constructor(atlasTexture: THREE.Texture) {
     this.skinMat = new THREE.MeshStandardMaterial({ color: 0xd8a382, roughness: 0.9 });
@@ -143,6 +148,11 @@ export class RemotePlayerPool {
       roughness: 0.86,
       metalness: 0.03,
     });
+    this.hurtFlashMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a5a,
+      emissive: 0x550000,
+      roughness: 0.8,
+    });
     this.sharedMats.push(
       this.skinMat,
       this.hairMat,
@@ -152,6 +162,7 @@ export class RemotePlayerPool {
       this.eyeWhiteMat,
       this.eyePupilMat,
       this.atlasBlockMat,
+      this.hurtFlashMat,
     );
 
     this.headSkinGeo = new THREE.BoxGeometry(0.48, 0.48, 0.48);
@@ -331,6 +342,8 @@ export class RemotePlayerPool {
       isAdmin,
       root,
       bodyGroup,
+      torsoMesh: torso,
+      headBoxMesh: headBox,
       headPivot,
       leftArmPivot,
       rightArmPivot,
@@ -355,6 +368,7 @@ export class RemotePlayerPool {
       heldBlockId: snap.heldBlockId,
       swingPhase: 0,
       swingAmp: 0,
+      hurtFlash: 0,
     });
   }
 
@@ -408,12 +422,84 @@ export class RemotePlayerPool {
     return this.players.size;
   }
 
+  triggerHurtFlash(id: string): void {
+    const rig = this.players.get(id);
+    if (!rig) return;
+    rig.hurtFlash = 1.0;
+  }
+
+  appendEntityBoxes(out: EntityAabbBox[]): void {
+    for (const rig of this.players.values()) {
+      out.push({
+        x: rig.curX,
+        y: rig.curY,
+        z: rig.curZ,
+        halfWidth: PLAYER_HALF_WIDTH,
+        height: PLAYER_HEIGHT,
+      });
+    }
+  }
+
+  raycastRemotePlayers(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist = 4.2,
+  ): { id: string; name: string; distance: number } | null {
+    let best: { id: string; name: string; distance: number } | null = null;
+    let bestT = maxDist;
+    const invDx = Math.abs(dx) > 1e-6 ? 1 / dx : Infinity;
+    const invDy = Math.abs(dy) > 1e-6 ? 1 / dy : Infinity;
+    const invDz = Math.abs(dz) > 1e-6 ? 1 / dz : Infinity;
+
+    for (const rig of this.players.values()) {
+      const pad = 0.08;
+      const minX = rig.curX - PLAYER_HALF_WIDTH - pad;
+      const maxX = rig.curX + PLAYER_HALF_WIDTH + pad;
+      const minY = rig.curY;
+      const maxY = rig.curY + PLAYER_HEIGHT;
+      const minZ = rig.curZ - PLAYER_HALF_WIDTH - pad;
+      const maxZ = rig.curZ + PLAYER_HALF_WIDTH + pad;
+
+      const tx1 = (minX - ox) * invDx;
+      const tx2 = (maxX - ox) * invDx;
+      let tmin = Math.min(tx1, tx2);
+      let tmax = Math.max(tx1, tx2);
+
+      const ty1 = (minY - oy) * invDy;
+      const ty2 = (maxY - oy) * invDy;
+      tmin = Math.max(tmin, Math.min(ty1, ty2));
+      tmax = Math.min(tmax, Math.max(ty1, ty2));
+
+      const tz1 = (minZ - oz) * invDz;
+      const tz2 = (maxZ - oz) * invDz;
+      tmin = Math.max(tmin, Math.min(tz1, tz2));
+      tmax = Math.min(tmax, Math.max(tz1, tz2));
+
+      if (tmax >= Math.max(0, tmin) && tmin < bestT) {
+        bestT = Math.max(0, tmin);
+        best = { id: rig.id, name: rig.name, distance: bestT };
+      }
+    }
+    return best;
+  }
+
   step(dt: number, elapsedSec: number): void {
     if (this.players.size === 0) return;
     const posBlend = 1 - Math.exp(-15 * dt);
     const rotBlend = 1 - Math.exp(-18 * dt);
 
     for (const rig of this.players.values()) {
+      if (rig.hurtFlash > 0) {
+        rig.hurtFlash = Math.max(0, rig.hurtFlash - dt * 3.5);
+        const flashing = rig.hurtFlash > 0.35;
+        rig.torsoMesh.material = flashing ? this.hurtFlashMat : this.shirtMat;
+        rig.headBoxMesh.material = flashing ? this.hurtFlashMat : this.skinMat;
+      }
+
       const prevX = rig.curX;
       const prevZ = rig.curZ;
 

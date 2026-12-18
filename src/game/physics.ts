@@ -1,4 +1,4 @@
-import { BlockId, GameMode } from './blocks';
+import { BlockId, Difficulty, DIFFICULTY_META, GameMode, getBlockDef } from './blocks';
 import { CHUNK_HEIGHT, computeStairShape, getDoorEffectiveEdge, VoxelWorld } from './world';
 
 export const DOOR_SLAB_THICKNESS = 0.1875;
@@ -7,9 +7,19 @@ export const PLAYER_HALF_WIDTH = 0.3;
 export const PLAYER_HEIGHT = 1.78;
 export const PLAYER_EYE_STANDING = 1.56;
 export const PLAYER_EYE_SNEAKING = 1.26;
-export const AUTO_STEP_HEIGHT = 0.58;
+export const AUTO_STEP_HEIGHT = 0.60;
+/** Downward ground-check skin width / snap tolerance preventing 60Hz/120Hz grounding oscillation */
+export const GROUND_SNAP_TOLERANCE = 0.08;
 export const MAX_HEALTH = 20;
 export const MAX_HUNGER = 20;
+
+export interface EntityAabbBox {
+  x: number;
+  y: number;
+  z: number;
+  halfWidth: number;
+  height: number;
+}
 
 export interface PlayerState {
   x: number;
@@ -36,9 +46,17 @@ export interface PlayerState {
   hunger: number;
   exhaustion: number;
   regenTimer: number;
+  starvationTimer: number;
   fallStartY: number | null;
   hurtFlash: number;
+  suffocating: boolean;
+  suffocationTimer: number;
+  fireTimer: number;
+  fireDamageAccum: number;
   dead: boolean;
+  xpLevel: number;
+  xpProgress: number;
+  xpTotal: number;
 }
 
 export interface PlayerInput {
@@ -82,7 +100,7 @@ export function createPhysicsEvents(): PhysicsStepEvents {
 export function createInitialPlayerState(world: VoxelWorld): PlayerState {
   const spawnX = 0.5;
   const spawnZ = 4.5;
-  const spawnY = world.findSurfaceY(spawnX, spawnZ) + 0.01;
+  const spawnY = world.findSurfaceY(spawnX, spawnZ);
   return {
     x: spawnX,
     y: spawnY,
@@ -108,9 +126,17 @@ export function createInitialPlayerState(world: VoxelWorld): PlayerState {
     hunger: MAX_HUNGER,
     exhaustion: 0,
     regenTimer: 0,
+    starvationTimer: 0,
     fallStartY: null,
     hurtFlash: 0,
+    suffocating: false,
+    suffocationTimer: 0,
+    fireTimer: 0,
+    fireDamageAccum: 0,
     dead: false,
+    xpLevel: 0,
+    xpProgress: 0,
+    xpTotal: 0,
   };
 }
 
@@ -284,6 +310,55 @@ function findLandingSurfaceY(
       for (let bz = minZ; bz <= maxZ; bz++) {
         if (getVoxelYBoundsForBox(world, bx, by, bz, pMinX, pMaxX, pMinZ, pMaxZ)) {
           if (nextY < _hitMaxY && _hitMaxY <= maxSurfaceY && nextY + PLAYER_HEIGHT > _hitMinY + 0.05) {
+            if (!found || _hitMaxY > bestY) {
+              bestY = _hitMaxY;
+              found = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  return found ? bestY : null;
+}
+
+/**
+ * Downward ground-check box probe with configurable skin width / snap tolerance (default 0.08 blocks).
+ * Finds the highest solid block top surface supporting the player's foot AABB within [y - maxSnapDist, y + 0.02].
+ * Prevents high-frequency grounded/airborne oscillation while walking or sprinting across flat terrain and slabs.
+ */
+export function findGroundBelow(
+  world: VoxelWorld,
+  x: number,
+  y: number,
+  z: number,
+  maxSnapDist = GROUND_SNAP_TOLERANCE,
+): number | null {
+  const pMinX = x - PLAYER_HALF_WIDTH;
+  const pMaxX = x + PLAYER_HALF_WIDTH;
+  const pMinZ = z - PLAYER_HALF_WIDTH;
+  const pMaxZ = z + PLAYER_HALF_WIDTH;
+  const minX = Math.floor(pMinX);
+  const maxX = Math.floor(pMaxX);
+  const minY = Math.max(0, Math.floor(y - maxSnapDist) - 1);
+  const maxY = Math.floor(y + 0.02);
+  const minZ = Math.floor(pMinZ);
+  const maxZ = Math.floor(pMaxZ);
+
+  const minAllowedY = y - maxSnapDist;
+  const maxAllowedY = y + 0.02;
+  let bestY = -1;
+  let found = false;
+
+  for (let bx = minX; bx <= maxX; bx++) {
+    for (let by = minY; by <= maxY; by++) {
+      for (let bz = minZ; bz <= maxZ; bz++) {
+        if (getVoxelYBoundsForBox(world, bx, by, bz, pMinX, pMaxX, pMinZ, pMaxZ)) {
+          if (
+            _hitMaxY >= minAllowedY &&
+            _hitMaxY <= maxAllowedY &&
+            y + PLAYER_HEIGHT > _hitMinY + 0.05
+          ) {
             if (!found || _hitMaxY > bestY) {
               bestY = _hitMaxY;
               found = true;
@@ -507,10 +582,235 @@ export function blockIntersectsPlayer(
   );
 }
 
-/** Applies damage in Survival mode and sets red hurt flash / death flag */
-export function applyPlayerDamage(state: PlayerState, amount: number, gameMode: GameMode): number {
+/** Checks if a block AABB [bx..bx+1, by+minYOff..by+maxYOff, bz..bz+1] intersects ANY active entity */
+export function blockIntersectsAnyEntity(
+  bx: number,
+  by: number,
+  bz: number,
+  entities: ReadonlyArray<EntityAabbBox>,
+  minYOffset = 0,
+  maxYOffset = 1,
+): boolean {
+  const bMinX = bx;
+  const bMaxX = bx + 1;
+  const bMinY = by + minYOffset;
+  const bMaxY = by + maxYOffset;
+  const bMinZ = bz;
+  const bMaxZ = bz + 1;
+
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (
+      bMaxX > e.x - e.halfWidth &&
+      bMinX < e.x + e.halfWidth &&
+      bMaxY > e.y &&
+      bMinY < e.y + e.height &&
+      bMaxZ > e.z - e.halfWidth &&
+      bMinZ < e.z + e.halfWidth
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Horizontal-only depenetration when the player's AABB overlaps any solid block (e.g., an adjacent block placed nearby).
+ * Smoothly nudges X/Z to the closest collision-free position without ever altering player.y or player.vy.
+ */
+export function resolveBlockPlayerOverlap(
+  world: VoxelWorld,
+  player: Pick<PlayerState, 'x' | 'y' | 'z' | 'vx' | 'vz' | 'yaw'>,
+): boolean {
+  if (!collidesWithWorld(world, player.x, player.y, player.z)) return false;
+
+  const pMinX = player.x - PLAYER_HALF_WIDTH;
+  const pMaxX = player.x + PLAYER_HALF_WIDTH;
+  const pMinY = player.y;
+  const pMaxY = player.y + PLAYER_HEIGHT - 0.01;
+  const pMinZ = player.z - PLAYER_HALF_WIDTH;
+  const pMaxZ = player.z + PLAYER_HALF_WIDTH;
+
+  const minBx = Math.floor(pMinX);
+  const maxBx = Math.floor(pMaxX);
+  const minBy = Math.max(0, Math.floor(pMinY));
+  const maxBy = Math.floor(pMaxY);
+  const minBz = Math.floor(pMinZ);
+  const maxBz = Math.floor(pMaxZ);
+
+  // If overlapping a closed door, delegate to door-specific directional push
+  for (let bx = minBx; bx <= maxBx; bx++) {
+    for (let bz = minBz; bz <= maxBz; bz++) {
+      const id = world.getBlockInt(bx, minBy, bz);
+      if (id === BlockId.WoodenDoor || id === BlockId.WoodenDoorTop) {
+        if (resolveDoorPlayerOverlap(world, bx, minBy, bz, player)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  const eps = 0.015;
+  const candidates: Array<{ x: number; z: number; dist: number; axis: 'x' | 'z' | 'xz' }> = [];
+
+  for (let bx = minBx; bx <= maxBx; bx++) {
+    for (let by = minBy; by <= maxBy; by++) {
+      for (let bz = minBz; bz <= maxBz; bz++) {
+        if (!getVoxelYBoundsForBox(world, bx, by, bz, pMinX, pMaxX, pMinZ, pMaxZ)) continue;
+        if (pMinY >= _hitMaxY - 0.0001 || pMaxY <= _hitMinY + 0.0001) continue;
+
+        const negX = bx - PLAYER_HALF_WIDTH - eps;
+        const posX = bx + 1 + PLAYER_HALF_WIDTH + eps;
+        const negZ = bz - PLAYER_HALF_WIDTH - eps;
+        const posZ = bz + 1 + PLAYER_HALF_WIDTH + eps;
+
+        candidates.push({ x: negX, z: player.z, dist: Math.abs(negX - player.x), axis: 'x' });
+        candidates.push({ x: posX, z: player.z, dist: Math.abs(posX - player.x), axis: 'x' });
+        candidates.push({ x: player.x, z: negZ, dist: Math.abs(negZ - player.z), axis: 'z' });
+        candidates.push({ x: player.x, z: posZ, dist: Math.abs(posZ - player.z), axis: 'z' });
+      }
+    }
+  }
+
+  // Add gentle cardinal/diagonal probes up to 0.75 blocks as fallback in corners
+  const offsets = [0.22, 0.44, 0.68];
+  const dirs: ReadonlyArray<[number, number]> = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+    [-0.707, -0.707],
+    [0.707, -0.707],
+    [-0.707, 0.707],
+    [0.707, 0.707],
+  ];
+  for (let i = 0; i < offsets.length; i++) {
+    const r = offsets[i];
+    for (let j = 0; j < dirs.length; j++) {
+      const cx = player.x + dirs[j][0] * r;
+      const cz = player.z + dirs[j][1] * r;
+      candidates.push({ x: cx, z: cz, dist: r, axis: 'xz' });
+    }
+  }
+
+  candidates.sort((a, b) => a.dist - b.dist);
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (!collidesWithWorld(world, c.x, player.y, c.z)) {
+      player.x = c.x;
+      player.z = c.z;
+      if (c.axis === 'x') player.vx = 0;
+      else if (c.axis === 'z') player.vz = 0;
+      else {
+        player.vx = 0;
+        player.vz = 0;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Soft horizontal repulsion between the local player and active entities (mobs, remote players)
+ * so two entities cannot stand in identical world coordinates without pushing apart.
+ */
+export function resolvePlayerEntityCollisions(
+  player: Pick<PlayerState, 'x' | 'y' | 'z'>,
+  entities: ReadonlyArray<EntityAabbBox>,
+  world: VoxelWorld,
+  rawDt: number,
+): void {
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+  if (dt <= 0) return;
+
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (player.y + PLAYER_HEIGHT <= e.y || player.y >= e.y + e.height) continue;
+
+    const dx = player.x - e.x;
+    const dz = player.z - e.z;
+    const minDist = PLAYER_HALF_WIDTH + e.halfWidth;
+    const dist = Math.hypot(dx, dz);
+    if (dist < minDist) {
+      const nx = dist > 0.001 ? dx / dist : 1;
+      const nz = dist > 0.001 ? dz / dist : 0;
+      const push = Math.min((minDist - dist) * 0.45, 4.0 * dt);
+      const nextX = player.x + nx * push;
+      const nextZ = player.z + nz * push;
+      if (!collidesWithWorld(world, nextX, player.y, player.z)) {
+        player.x = nextX;
+      }
+      if (!collidesWithWorld(world, player.x, player.y, nextZ)) {
+        player.z = nextZ;
+      }
+    }
+  }
+}
+
+/**
+ * True if the player's eye/head hitbox overlaps an opaque full solid block
+ * (e.g., Dirt, Stone, Sand, Gravel). Non-cube/transparent blocks (Glass, Water, Doors, Slabs) do NOT suffocate.
+ */
+export function isPlayerHeadSuffocating(
+  world: VoxelWorld,
+  player: Pick<PlayerState, 'x' | 'y' | 'z' | 'eyeHeight'>,
+): boolean {
+  const headY = player.y + player.eyeHeight;
+  const r = 0.08;
+  const minX = Math.floor(player.x - r);
+  const maxX = Math.floor(player.x + r);
+  const minY = Math.max(0, Math.floor(headY - r));
+  const maxY = Math.min(CHUNK_HEIGHT - 1, Math.floor(headY + r));
+  const minZ = Math.floor(player.z - r);
+  const maxZ = Math.floor(player.z + r);
+
+  for (let bx = minX; bx <= maxX; bx++) {
+    for (let by = minY; by <= maxY; by++) {
+      for (let bz = minZ; bz <= maxZ; bz++) {
+        const id = world.getBlockInt(bx, by, bz);
+        if (id === BlockId.Air) continue;
+        const def = getBlockDef(id);
+        if (def.solid && !def.transparent && !def.nonCube) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Classic Minecraft armor + Protection enchantment mitigation:
+ * - Base armor: each point reduces damage by 4% (max 80% at 20 armor)
+ * - Protection I-III enchantment: stacks additional percentage reduction (up to 64%)
+ */
+export function applyArmorReduction(
+  amount: number,
+  armorPoints = 0,
+  protectionReduction = 0,
+): number {
+  if (amount <= 0) return 0;
+  const clampedArmor = Math.max(0, Math.min(20, armorPoints));
+  const armorReduction = clampedArmor * 0.04;
+  const clampedProt = Math.max(0, Math.min(0.64, protectionReduction));
+  const scaled = amount * (1 - armorReduction) * (1 - clampedProt);
+  return Math.max(1, Math.round(scaled));
+}
+
+/** Applies damage in Survival mode (with optional armor + Protection mitigation) and sets red hurt flash / death flag */
+export function applyPlayerDamage(
+  state: PlayerState,
+  amount: number,
+  gameMode: GameMode,
+  armorPoints = 0,
+  protectionReduction = 0,
+): number {
   if (gameMode === 'creative' || state.dead || amount <= 0) return 0;
-  const dmg = Math.max(1, Math.round(amount));
+  const dmg =
+    armorPoints > 0 || protectionReduction > 0
+      ? applyArmorReduction(amount, armorPoints, protectionReduction)
+      : Math.max(1, Math.round(amount));
   state.health = Math.max(0, state.health - dmg);
   state.hurtFlash = 1.0;
   if (state.health <= 0) {
@@ -541,7 +841,10 @@ export function stepPlayerPhysics(
   rawDt: number,
   gameMode: GameMode = 'survival',
   outEvents?: PhysicsStepEvents,
+  difficulty: Difficulty = 'normal',
+  featherFallingLevel = 0,
 ): PhysicsStepEvents {
+  const diffCfg = DIFFICULTY_META[difficulty] ?? DIFFICULTY_META.normal;
   const dt = Math.min(Math.max(rawDt, 0), 0.05);
   const events = outEvents ?? createPhysicsEvents();
   events.jumped = false;
@@ -711,8 +1014,18 @@ export function stepPlayerPhysics(
       }
       state.fallStartY = null;
     } else {
-      // Authentic Minecraft vertical arc: initial vy=8.4 (~0.42 b/tick), gravity=28.0, terminal=-32.0
-      state.vy = Math.max(-32, state.vy - 28.0 * dt);
+      // Continuous ground stability check: while grounded over a solid surface within GROUND_SNAP_TOLERANCE,
+      // keep vy = 0 instead of pulling downward with gravity and bouncing back via depenetration.
+      const preGroundY =
+        state.onGround && state.vy <= 0
+          ? findGroundBelow(world, state.x, state.y, state.z, GROUND_SNAP_TOLERANCE)
+          : null;
+      if (preGroundY !== null) {
+        state.vy = 0;
+      } else {
+        // Authentic Minecraft vertical arc: initial vy=8.4 (~0.42 b/tick), gravity=28.0, terminal=-32.0
+        state.vy = Math.max(-32, state.vy - 28.0 * dt);
+      }
 
       if ((state.jumpBufferTimer > 0 || input.jumpHeld) && state.coyoteTimer > 0) {
         state.vy = 8.4;
@@ -721,7 +1034,7 @@ export function stepPlayerPhysics(
         state.jumpBufferTimer = 0;
         events.jumped = true;
         if (gameMode === 'survival' && state.sprinting) {
-          state.exhaustion += 0.35;
+          state.exhaustion += 0.35 * diffCfg.exhaustionMult;
         }
       } else if (
         input.autoJump &&
@@ -743,7 +1056,7 @@ export function stepPlayerPhysics(
           state.jumpBufferTimer = 0;
           events.jumped = true;
           if (gameMode === 'survival' && state.sprinting) {
-            state.exhaustion += 0.35;
+            state.exhaustion += 0.35 * diffCfg.exhaustionMult;
           }
         }
       }
@@ -756,90 +1069,107 @@ export function stepPlayerPhysics(
     }
   }
 
-  // Safety net: if player is somehow embedded in a closed door at current position, resolve horizontally ONLY (never push Y)
+  // Safety net: if player is embedded in a closed door or newly placed adjacent block, resolve horizontally ONLY (never push Y)
   if (collidesWithWorld(world, state.x, state.y, state.z)) {
-    const pMinX = Math.floor(state.x - PLAYER_HALF_WIDTH);
-    const pMaxX = Math.floor(state.x + PLAYER_HALF_WIDTH);
-    const pMinZ = Math.floor(state.z - PLAYER_HALF_WIDTH);
-    const pMaxZ = Math.floor(state.z + PLAYER_HALF_WIDTH);
-    const pBaseY = Math.floor(state.y);
-    outerDoorCheck: for (let bx = pMinX; bx <= pMaxX; bx++) {
-      for (let bz = pMinZ; bz <= pMaxZ; bz++) {
-        const id = world.getBlockInt(bx, pBaseY, bz);
-        if (id === BlockId.WoodenDoor || id === BlockId.WoodenDoorTop) {
-          if (resolveDoorPlayerOverlap(world, bx, pBaseY, bz, state)) {
-            break outerDoorCheck;
-          }
-        }
-      }
-    }
+    resolveBlockPlayerOverlap(world, state);
   }
 
   const prevX = state.x;
   const prevY = state.y;
   const prevZ = state.z;
 
-  // Axis-separated collision with Shift-Sneak cliff edge protection & smooth Stairs/Slab auto-step-up
+  // Swept sub-stepped axis-separated collision (prevents wall/door tunneling & high-speed slab/floor fall-through)
+  const MAX_COLLISION_SUBSTEP = 0.14;
+  const MAX_COLLISION_SUBSTEPS = 16;
   let blockedHoriz = false;
-  const nextX = state.x + state.vx * dt;
-  const blockSneakEdgeX =
-    state.sneaking &&
-    state.onGround &&
-    !hasSolidSupportBelow(world, nextX, state.y, state.z);
-  if (!blockSneakEdgeX && !collidesWithWorld(world, nextX, state.y, state.z)) {
-    state.x = nextX;
-  } else if (
-    !blockSneakEdgeX &&
-    state.onGround &&
-    !state.flying &&
-    !collidesWithWorld(world, nextX, state.y + AUTO_STEP_HEIGHT, state.z)
-  ) {
-    // Smoothly step up half-height slabs and 2-step stairs without pressing Jump
-    const stepTopY = findLandingSurfaceY(world, nextX, state.y + 0.02, state.z, state.y + AUTO_STEP_HEIGHT + 0.02);
-    if (
-      stepTopY !== null &&
-      stepTopY - state.y <= AUTO_STEP_HEIGHT &&
-      !collidesWithWorld(world, nextX, stepTopY + 0.0005, state.z)
-    ) {
-      state.x = nextX;
-      state.y = stepTopY + 0.0005;
-    } else {
-      state.vx = 0;
-      blockedHoriz = true;
+
+  const totalDx = state.vx * dt;
+  if (totalDx !== 0) {
+    const stepsX = Math.min(
+      MAX_COLLISION_SUBSTEPS,
+      Math.max(1, Math.ceil(Math.abs(totalDx) / MAX_COLLISION_SUBSTEP)),
+    );
+    const stepDx = totalDx / stepsX;
+    for (let s = 0; s < stepsX; s++) {
+      const nextX = state.x + stepDx;
+      const blockSneakEdgeX =
+        state.sneaking &&
+        state.onGround &&
+        !hasSolidSupportBelow(world, nextX, state.y, state.z);
+      if (!blockSneakEdgeX && !collidesWithWorld(world, nextX, state.y, state.z)) {
+        state.x = nextX;
+      } else if (
+        !blockSneakEdgeX &&
+        state.onGround &&
+        !state.flying &&
+        !collidesWithWorld(world, nextX, state.y + AUTO_STEP_HEIGHT, state.z)
+      ) {
+        // Smoothly step up real half-height slabs and 2-step stairs; ignore same-height seams (delta <= 0.02)
+        const stepTopY = findLandingSurfaceY(world, nextX, state.y + 0.02, state.z, state.y + AUTO_STEP_HEIGHT + 0.02);
+        const stepDelta = stepTopY !== null ? stepTopY - state.y : 0;
+        if (
+          stepTopY !== null &&
+          stepDelta > 0.02 &&
+          stepDelta <= AUTO_STEP_HEIGHT &&
+          !collidesWithWorld(world, nextX, stepTopY, state.z)
+        ) {
+          state.x = nextX;
+          state.y = stepTopY;
+        } else {
+          state.vx = 0;
+          blockedHoriz = true;
+          break;
+        }
+      } else {
+        state.vx = 0;
+        blockedHoriz = true;
+        break;
+      }
     }
-  } else {
-    state.vx = 0;
-    blockedHoriz = true;
   }
 
-  const nextZ = state.z + state.vz * dt;
-  const blockSneakEdgeZ =
-    state.sneaking &&
-    state.onGround &&
-    !hasSolidSupportBelow(world, state.x, state.y, nextZ);
-  if (!blockSneakEdgeZ && !collidesWithWorld(world, state.x, state.y, nextZ)) {
-    state.z = nextZ;
-  } else if (
-    !blockSneakEdgeZ &&
-    state.onGround &&
-    !state.flying &&
-    !collidesWithWorld(world, state.x, state.y + AUTO_STEP_HEIGHT, nextZ)
-  ) {
-    const stepTopY = findLandingSurfaceY(world, state.x, state.y + 0.02, nextZ, state.y + AUTO_STEP_HEIGHT + 0.02);
-    if (
-      stepTopY !== null &&
-      stepTopY - state.y <= AUTO_STEP_HEIGHT &&
-      !collidesWithWorld(world, state.x, stepTopY + 0.0005, nextZ)
-    ) {
-      state.z = nextZ;
-      state.y = stepTopY + 0.0005;
-    } else {
-      state.vz = 0;
-      blockedHoriz = true;
+  const totalDz = state.vz * dt;
+  if (totalDz !== 0) {
+    const stepsZ = Math.min(
+      MAX_COLLISION_SUBSTEPS,
+      Math.max(1, Math.ceil(Math.abs(totalDz) / MAX_COLLISION_SUBSTEP)),
+    );
+    const stepDz = totalDz / stepsZ;
+    for (let s = 0; s < stepsZ; s++) {
+      const nextZ = state.z + stepDz;
+      const blockSneakEdgeZ =
+        state.sneaking &&
+        state.onGround &&
+        !hasSolidSupportBelow(world, state.x, state.y, nextZ);
+      if (!blockSneakEdgeZ && !collidesWithWorld(world, state.x, state.y, nextZ)) {
+        state.z = nextZ;
+      } else if (
+        !blockSneakEdgeZ &&
+        state.onGround &&
+        !state.flying &&
+        !collidesWithWorld(world, state.x, state.y + AUTO_STEP_HEIGHT, nextZ)
+      ) {
+        const stepTopY = findLandingSurfaceY(world, state.x, state.y + 0.02, nextZ, state.y + AUTO_STEP_HEIGHT + 0.02);
+        const stepDelta = stepTopY !== null ? stepTopY - state.y : 0;
+        if (
+          stepTopY !== null &&
+          stepDelta > 0.02 &&
+          stepDelta <= AUTO_STEP_HEIGHT &&
+          !collidesWithWorld(world, state.x, stepTopY, nextZ)
+        ) {
+          state.z = nextZ;
+          state.y = stepTopY;
+        } else {
+          state.vz = 0;
+          blockedHoriz = true;
+          break;
+        }
+      } else {
+        state.vz = 0;
+        blockedHoriz = true;
+        break;
+      }
     }
-  } else {
-    state.vz = 0;
-    blockedHoriz = true;
   }
 
   // Cancel sprint ONLY if forward horizontal velocity is genuinely halted by a solid obstacle
@@ -853,49 +1183,165 @@ export function stepPlayerPhysics(
     }
   }
 
-  const nextY = state.y + state.vy * dt;
-  if (!collidesWithWorld(world, state.x, nextY, state.z)) {
-    state.y = nextY;
-    state.onGround = false;
-  } else {
-    if (state.vy < 0) {
-      // Strictly cap landing surface at prevY + 0.08 so downward gravity can NEVER launch/teleport the player upward onto a roof
-      const landingY = findLandingSurfaceY(world, state.x, nextY, state.z, Math.max(prevY, state.y) + 0.08);
-      if (landingY !== null) {
-        state.y = landingY + 0.0005;
-      }
-      if (!wasOnGround && state.vy < -3.5) {
-        events.landed = true;
-      }
-      if (gameMode === 'survival' && state.fallStartY !== null) {
-        const drop = state.fallStartY - state.y;
-        if (drop > 3.5) {
-          const dmg = applyPlayerDamage(state, Math.floor(drop - 2.5), gameMode);
-          events.damageTaken += dmg;
-          if (state.dead) events.died = true;
-        }
-      }
-      state.fallStartY = null;
+  // Continuous ground snapping & hysteresis:
+  // When walking/standing grounded and not jumping, clamp feet flush to any supporting surface within GROUND_SNAP_TOLERANCE (0.08).
+  // Prevents freefall toggles and 60Hz/120Hz gravity-vs-depenetration vibration on flat ground and slabs.
+  let snappedToGround = false;
+  if (
+    wasOnGround &&
+    !events.jumped &&
+    !state.flying &&
+    !state.inWater &&
+    !state.onLadder &&
+    !inCobweb &&
+    state.vy <= 0
+  ) {
+    const snapGroundY = findGroundBelow(world, state.x, state.y, state.z, GROUND_SNAP_TOLERANCE);
+    if (snapGroundY !== null && !collidesWithWorld(world, state.x, snapGroundY, state.z)) {
+      state.y = snapGroundY;
+      state.vy = 0;
       state.onGround = true;
-    } else if (state.vy > 0) {
-      const undersideY = findCeilingUndersideY(world, state.x, nextY, state.z, prevY);
-      const ceilingY =
-        undersideY !== null
-          ? undersideY - PLAYER_HEIGHT - 0.001
-          : Math.floor(nextY + PLAYER_HEIGHT) - PLAYER_HEIGHT - 0.001;
-      if (ceilingY >= prevY - 0.25) {
-        state.y = ceilingY;
+      state.fallStartY = null;
+      snappedToGround = true;
+    } else {
+      // Genuinely stepped off a ledge (> 0.08 drop): enter freefall smoothly with this frame's gravity
+      state.onGround = false;
+      if (state.vy === 0) {
+        state.vy = Math.max(-32, -28.0 * dt);
       }
     }
-    state.vy = 0;
   }
 
-  if (state.y < 1.1) {
+  if (!snappedToGround) {
+    const totalDy = state.vy * dt;
+    const stepsY =
+      totalDy === 0
+        ? 1
+        : Math.min(
+            MAX_COLLISION_SUBSTEPS,
+            Math.max(1, Math.ceil(Math.abs(totalDy) / MAX_COLLISION_SUBSTEP)),
+          );
+    const stepDy = totalDy / stepsY;
+    let collidedY = false;
+
+    for (let s = 0; s < stepsY; s++) {
+      const subPrevY = state.y;
+      const nextY = subPrevY + stepDy;
+      if (!collidesWithWorld(world, state.x, nextY, state.z)) {
+        state.y = nextY;
+      } else {
+        collidedY = true;
+        if (state.vy < 0) {
+          // Strictly cap landing surface at subPrevY + 0.08 so downward gravity can NEVER launch/teleport the player upward onto a roof
+          const landingY = findLandingSurfaceY(world, state.x, nextY, state.z, Math.max(prevY, subPrevY) + 0.08);
+          if (landingY !== null) {
+            state.y = landingY;
+          }
+          if (!wasOnGround && state.vy < -3.5) {
+            events.landed = true;
+          }
+          if (gameMode === 'survival' && state.fallStartY !== null) {
+            const drop = state.fallStartY - state.y;
+            const blocksOverThree = Math.floor(drop - 3.0 + 0.05);
+            if (drop > 3.0 && blocksOverThree >= 1) {
+              const ffScale =
+                featherFallingLevel >= 3
+                  ? 0
+                  : featherFallingLevel === 2
+                    ? 0.25
+                    : featherFallingLevel === 1
+                      ? 0.55
+                      : 1;
+              const rawFall = Math.round(blocksOverThree * 2 * ffScale);
+              if (rawFall > 0) {
+                const dmg = applyPlayerDamage(state, rawFall, gameMode);
+                events.damageTaken += dmg;
+                if (state.dead) events.died = true;
+              }
+            }
+          }
+          state.fallStartY = null;
+          state.onGround = true;
+        } else if (state.vy > 0) {
+          const undersideY = findCeilingUndersideY(world, state.x, nextY, state.z, subPrevY);
+          const ceilingY =
+            undersideY !== null
+              ? undersideY - PLAYER_HEIGHT - 0.001
+              : Math.floor(nextY + PLAYER_HEIGHT) - PLAYER_HEIGHT - 0.001;
+          if (ceilingY >= subPrevY - 0.25) {
+            state.y = ceilingY;
+          }
+        }
+        state.vy = 0;
+        break;
+      }
+    }
+    if (!collidedY) {
+      state.onGround = false;
+    }
+  }
+
+  if (world.worldType === 'floating_islands' || world.dimension === 'end') {
+    if (state.y < 0) {
+      if (!state.dead) {
+        state.health = 0;
+        state.dead = true;
+        state.hurtFlash = 1.0;
+        events.damageTaken += MAX_HEALTH;
+        events.died = true;
+      }
+      state.vy = Math.max(-18, state.vy);
+    } else if (state.y > CHUNK_HEIGHT + 24) {
+      state.y = CHUNK_HEIGHT + 24;
+      state.vy = 0;
+    }
+  } else if (state.y < 1.1) {
     state.y = world.findSurfaceY(state.x, state.z) + 0.5;
     state.vy = 0;
   } else if (state.y > CHUNK_HEIGHT + 24) {
     state.y = CHUNK_HEIGHT + 24;
     state.vy = 0;
+  }
+
+  // Suffocation damage when head/eye hitbox is inside an opaque solid block
+  state.suffocating = !state.flying && isPlayerHeadSuffocating(world, state);
+  if (state.suffocating && gameMode === 'survival' && !state.dead) {
+    state.suffocationTimer += dt;
+    if (state.suffocationTimer >= 1.0) {
+      state.suffocationTimer -= 1.0;
+      const dmg = applyPlayerDamage(state, 2, gameMode);
+      events.damageTaken += dmg;
+      if (state.dead) events.died = true;
+    }
+  } else {
+    state.suffocationTimer = 0;
+  }
+
+  // Dynamic Fire burning damage over time (extinguished immediately by Water)
+  const feetBlockNow = world.getBlockInt(Math.floor(state.x), Math.floor(state.y + 0.15), Math.floor(state.z));
+  const bodyBlockNow = world.getBlockInt(Math.floor(state.x), Math.floor(state.y + 0.85), Math.floor(state.z));
+  const inWaterNow = feetBlockNow === BlockId.Water || bodyBlockNow === BlockId.Water;
+  const inFireNow = feetBlockNow === BlockId.Fire || bodyBlockNow === BlockId.Fire;
+
+  if (inWaterNow || state.dead || gameMode === 'creative') {
+    state.fireTimer = 0;
+    state.fireDamageAccum = 0;
+  } else {
+    if (inFireNow) {
+      state.fireTimer = Math.max(state.fireTimer, 2.8);
+    }
+    if (state.fireTimer > 0) {
+      state.fireTimer = Math.max(0, state.fireTimer - dt);
+      state.fireDamageAccum += dt;
+      if (state.fireDamageAccum >= 0.7) {
+        state.fireDamageAccum -= 0.7;
+        const dmg = applyPlayerDamage(state, inFireNow ? 2 : 1, gameMode);
+        events.damageTaken += dmg;
+        if (state.dead) events.died = true;
+      }
+    } else {
+      state.fireDamageAccum = 0;
+    }
   }
 
   const horizMoved = Math.hypot(state.x - prevX, state.z - prevZ);
@@ -907,8 +1353,11 @@ export function stepPlayerPhysics(
       state.sprintDistance += horizMoved;
       events.sprintedDist = horizMoved;
       if (gameMode === 'survival') {
-        state.exhaustion += horizMoved * 0.14;
+        state.exhaustion += horizMoved * 0.14 * diffCfg.exhaustionMult;
       }
+    } else if (gameMode === 'survival' && difficulty === 'hard') {
+      // Hard mode adds steady exertion drain even while briskly walking
+      state.exhaustion += horizMoved * 0.025;
     }
 
     state.stepAccumulator += horizMoved;
@@ -922,22 +1371,53 @@ export function stepPlayerPhysics(
   }
 
   if (gameMode === 'survival' && !state.dead) {
-    while (state.exhaustion >= 1.0) {
-      state.exhaustion -= 1.0;
-      if (state.hunger > 0) {
-        state.hunger = Math.max(0, state.hunger - 1);
-      }
-    }
-
-    if (state.hunger >= 18 && state.health < MAX_HEALTH) {
-      state.regenTimer += dt;
-      if (state.regenTimer >= 3.2) {
+    if (difficulty === 'peaceful') {
+      // Peaceful: full hunger always, zero starvation, rapid continuous health regeneration
+      state.hunger = MAX_HUNGER;
+      state.exhaustion = 0;
+      state.starvationTimer = 0;
+      if (state.health < MAX_HEALTH) {
+        state.regenTimer += dt;
+        if (state.regenTimer >= 0.9) {
+          state.regenTimer = 0;
+          state.health = Math.min(MAX_HEALTH, state.health + 1);
+        }
+      } else {
         state.regenTimer = 0;
-        state.health = Math.min(MAX_HEALTH, state.health + 1);
-        state.exhaustion += 0.4;
       }
     } else {
-      state.regenTimer = 0;
+      while (state.exhaustion >= 1.0) {
+        state.exhaustion -= 1.0;
+        if (state.hunger > 0) {
+          state.hunger = Math.max(0, state.hunger - 1);
+        }
+      }
+
+      if (state.hunger >= 18 && state.health < MAX_HEALTH) {
+        state.regenTimer += dt;
+        state.starvationTimer = 0;
+        if (state.regenTimer >= 4.0) {
+          state.regenTimer = 0;
+          state.health = Math.min(MAX_HEALTH, state.health + 2);
+          state.exhaustion += 0.65 * diffCfg.exhaustionMult;
+        }
+      } else {
+        state.regenTimer = 0;
+        if (state.hunger === 0) {
+          state.starvationTimer += dt;
+          const starveInterval = difficulty === 'hard' ? 2.2 : 3.2;
+          if (state.starvationTimer >= starveInterval) {
+            state.starvationTimer = 0;
+            if (state.health > diffCfg.starvationFloor) {
+              const dmg = applyPlayerDamage(state, 1, gameMode);
+              events.damageTaken += dmg;
+              if (state.dead) events.died = true;
+            }
+          }
+        } else {
+          state.starvationTimer = 0;
+        }
+      }
     }
   }
 
