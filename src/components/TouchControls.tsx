@@ -331,8 +331,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
       {/* Top-center dedicated mobile quick buttons: Inventory (E), Chat (T), and Pause */}
       <div
-        className="fixed top-2 left-1/2 pointer-events-auto flex items-center gap-1.5"
+        className="fixed left-1/2 pointer-events-auto flex items-center gap-1.5"
         style={{
+          top: 'max(6px, env(safe-area-inset-top))',
           transform: `translateX(-50%)${guiScale !== 1 ? ` scale(${guiScale})` : ''}`,
           transformOrigin: 'top center',
         }}
@@ -375,10 +376,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         ref={dpadRef}
         data-testid="touch-dpad"
         style={{
+          left: 'max(10px, env(safe-area-inset-left))',
+          bottom: 'max(10px, env(safe-area-inset-bottom))',
           transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
           transformOrigin: 'bottom left',
         }}
-        className="fixed left-3 bottom-3 sm:left-5 sm:bottom-5 pointer-events-auto grid grid-cols-3 grid-rows-3 gap-1 w-[132px] h-[132px]"
+        className="fixed pointer-events-auto grid grid-cols-3 grid-rows-3 gap-1 w-[132px] h-[132px]"
       >
         <div />
         <div
@@ -435,8 +438,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
       {/* Bottom-Right: Prominent Round Jump Button + Quick Place/Use Button */}
       <div
-        className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 pointer-events-auto flex items-end gap-3"
+        data-testid="touch-action-cluster"
+        className="fixed pointer-events-auto flex items-end gap-3"
         style={{
+          right: 'max(12px, env(safe-area-inset-right))',
+          bottom: 'max(10px, env(safe-area-inset-bottom))',
           transform: guiScale !== 1 ? `scale(${guiScale})` : undefined,
           transformOrigin: 'bottom right',
         }}

@@ -211,3 +211,174 @@ input[type="range"].voxel-slider::-moz-range-thumb {
   border-radius: 0;
   cursor: pointer;
 }
+
+/* Touch-scrollable modal/menu overlay safety net (overrides base touch-action: none) */
+.mc-scroll-overlay {
+  max-height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.mc-safe-area {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+/* Compact mobile landscape layout rules (phones at 320px–520px viewport height) */
+@media (max-height: 520px) and (orientation: landscape) {
+  .mc-safe-area {
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .mc-title-screen {
+    padding-top: max(4px, env(safe-area-inset-top)) !important;
+    padding-bottom: max(4px, env(safe-area-inset-bottom)) !important;
+    padding-left: max(12px, env(safe-area-inset-left)) !important;
+    padding-right: max(12px, env(safe-area-inset-right)) !important;
+  }
+
+  .mc-title-logo-wrap {
+    margin-top: 2px !important;
+    margin-bottom: 4px !important;
+    font-size: clamp(1.2rem, 4.5vh, 2rem);
+  }
+
+  .mc-title-logo {
+    height: 2.05em !important;
+    width: auto !important;
+    max-width: 78vw !important;
+  }
+
+  .mc-title-splash {
+    font-size: clamp(0.68rem, 2.7vh, 0.85rem) !important;
+    right: -0.75rem !important;
+    bottom: -2px !important;
+  }
+
+  .mc-title-menu {
+    max-width: 340px !important;
+    margin-top: 2px !important;
+    margin-bottom: 2px !important;
+  }
+
+  .mc-title-menu > * + * {
+    margin-top: 0 !important;
+  }
+
+  .mc-title-name-box {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 4px 10px !important;
+    margin-bottom: 6px !important;
+  }
+
+  .mc-title-name-label {
+    margin-bottom: 0 !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mc-title-input {
+    height: 32px !important;
+    padding: 4px 10px !important;
+    font-size: 0.85rem !important;
+    line-height: 1.2 !important;
+  }
+
+  .mc-title-btn {
+    height: 35px !important;
+    min-height: 35px !important;
+    padding: 4px 12px !important;
+    font-size: 0.85rem !important;
+    line-height: 1.15 !important;
+    margin-bottom: 6px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .mc-title-btn-row {
+    gap: 8px !important;
+    padding-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .mc-title-btn-row .mc-title-btn {
+    margin-bottom: 0 !important;
+  }
+
+  .mc-title-footer {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    padding-top: 2px !important;
+  }
+
+  /* Compact sub-views & modals in mobile landscape */
+  .mc-modal-title {
+    font-size: 1.05rem !important;
+    line-height: 1.2 !important;
+    margin-bottom: 4px !important;
+  }
+
+  .mc-modal-list {
+    min-height: 92px !important;
+    margin-top: 6px !important;
+    margin-bottom: 6px !important;
+    padding: 6px 8px !important;
+  }
+
+  .mc-modal-btn {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 4px 10px !important;
+    font-size: 0.82rem !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .mc-modal-input {
+    height: 32px !important;
+    padding: 4px 8px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .mc-options-card {
+    padding: 8px 10px !important;
+  }
+
+  .mc-options-grid {
+    gap: 6px !important;
+  }
+
+  .mc-options-item {
+    padding: 6px 8px !important;
+  }
+
+  .mc-pause-header {
+    margin-bottom: 8px !important;
+  }
+
+  .mc-pause-brand {
+    font-size: 1.15rem !important;
+    line-height: 1.15 !important;
+  }
+
+  .mc-pause-menu {
+    max-width: 340px !important;
+  }
+
+  .mc-pause-menu > * + * {
+    margin-top: 6px !important;
+  }
+}
+

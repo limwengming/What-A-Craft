@@ -40,11 +40,11 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
   const maxRenderDistance = isMobile ? 6 : 12;
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div className="space-y-2.5 sm:space-y-4">
+      <div className="mc-options-grid grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4">
         {/* Render Distance (2 - 12 desktop, 2 - 6 mobile) */}
-        <div className="bg-black/35 border border-white/10 p-3">
-          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
+        <div className="mc-options-item bg-black/35 border border-white/10 p-3">
+          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1">
             <span>Render Distance</span>
             <span className="tabular-nums text-[#ffff88]">
               {Math.min(maxRenderDistance, settings.renderDistance)} Chunks
@@ -63,8 +63,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         </div>
 
         {/* Field of View (60 - 100) */}
-        <div className="bg-black/35 border border-white/10 p-3">
-          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
+        <div className="mc-options-item bg-black/35 border border-white/10 p-3">
+          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1">
             <span>FOV</span>
             <span className="tabular-nums text-[#ffff88]">{settings.fov}°</span>
           </div>
@@ -81,8 +81,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         </div>
 
         {/* Mouse Sensitivity (0.1x - 3.0x) */}
-        <div className="bg-black/35 border border-white/10 p-3">
-          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
+        <div className="mc-options-item bg-black/35 border border-white/10 p-3">
+          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1">
             <span>Mouse Sensitivity</span>
             <span className="tabular-nums text-[#ffff88]">
               {settings.mouseSensitivity.toFixed(1)}x
@@ -101,8 +101,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         </div>
 
         {/* Sound Effects Volume (0 - 100%) */}
-        <div className="bg-black/35 border border-white/10 p-3">
-          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
+        <div className="mc-options-item bg-black/35 border border-white/10 p-3">
+          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1">
             <span>Sound Volume</span>
             <span className="tabular-nums text-[#ffff88]">
               {settings.muted ? 'Muted' : `${Math.round(settings.volume * 100)}%`}
@@ -124,8 +124,8 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
         </div>
 
         {/* Ambient Music Volume (0 - 100%) */}
-        <div className="bg-black/35 border border-white/10 p-3 sm:col-span-2">
-          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1.5">
+        <div className="mc-options-item bg-black/35 border border-white/10 p-3 sm:col-span-2">
+          <div className="flex justify-between text-xs font-bold text-stone-200 mb-1">
             <span>Music Volume</span>
             <span className="tabular-nums text-[#ffff88]">
               {settings.muted ? 'Muted' : `${Math.round(settings.musicVolume * 100)}%`}
@@ -148,7 +148,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
       </div>
 
       {/* Toggle Buttons Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="mc-options-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
         <button
           type="button"
           data-testid="opt-graphics-quality"
@@ -161,7 +161,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
               shadowsEnabled: nextQuality === 'fancy',
             });
           }}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Graphics: {settings.graphicsQuality === 'fancy' ? 'Fancy' : 'Fast'}
         </button>
@@ -174,7 +174,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             onUiClick();
             onUpdateSettings({ shadowsEnabled: !settings.shadowsEnabled });
           }}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Soft Shadows: {settings.shadowsEnabled ? 'On' : 'Off'}
         </button>
@@ -184,7 +184,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
           data-testid="opt-day-cycle"
           onMouseEnter={onUiHover}
           onClick={cycleDayOption}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Day/Night Cycle: {dayCycleLabel}
         </button>
@@ -197,7 +197,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             onUiClick();
             onUpdateSettings({ sprintKey: settings.sprintKey === 'ctrl' ? 'r' : 'ctrl' });
           }}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Sprint Key: {settings.sprintKey === 'ctrl' ? 'Ctrl / Double-W' : 'R / Double-W'}
         </button>
@@ -210,7 +210,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             onUiClick();
             onUpdateSettings({ autoJump: !settings.autoJump });
           }}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Auto-Jump (PE): {settings.autoJump ? 'On' : 'Off'}
         </button>
@@ -223,7 +223,7 @@ export const OptionsPanel: React.FC<OptionsPanelProps> = ({
             onUiClick();
             onToggleFullscreen();
           }}
-          className="mc-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn py-2 text-xs sm:text-sm font-bold cursor-pointer"
         >
           Fullscreen & Key Lock (F11): {isFullscreen ? 'On' : 'Off'}
         </button>

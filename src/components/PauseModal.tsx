@@ -59,22 +59,23 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   if (view === 'advancements') {
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center bg-black/72 px-4"
+        className="fixed inset-0 z-30 bg-black/72 mc-scroll-overlay mc-safe-area"
         data-testid="pause-advancements"
         {...stopEvents}
       >
-        <div className="w-full max-w-2xl bg-[#24272e] border-2 border-[#5c616b] p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
-          <div className="flex items-center justify-between pb-3 border-b border-white/15">
+        <div className="w-full min-h-full flex items-center justify-center py-2">
+        <div className="mc-options-card w-full max-w-2xl bg-[#24272e] border-2 border-[#5c616b] p-3 sm:p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
+          <div className="flex items-center justify-between pb-2 sm:pb-3 border-b border-white/15">
             <div className="flex items-center gap-2">
               <Award className="w-5 h-5 text-[#ffd94a]" />
-              <h2 className="text-lg font-bold mc-text-shadow">Advancements</h2>
+              <h2 className="text-base sm:text-lg font-bold mc-text-shadow">Advancements</h2>
             </div>
             <span className="text-xs font-bold text-[#ffd94a] tabular-nums">
               {unlockedAdvancements.length} / {ADVANCEMENTS.length} Unlocked
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[56vh] overflow-y-auto pr-1">
+          <div className="mt-2.5 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 max-h-[54dvh] overflow-y-auto pr-1">
             {ADVANCEMENTS.map((adv) => {
               const unlocked = unlockedAdvancements.includes(adv.id);
               const meta = ADVANCEMENT_TIER_META[adv.tier];
@@ -123,10 +124,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onUiClick();
               setView('menu');
             }}
-            className="mc-btn w-full mt-5 py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn w-full mt-3 sm:mt-5 py-2.5 text-sm font-bold cursor-pointer"
           >
             Done
           </button>
+        </div>
         </div>
       </div>
     );
@@ -149,18 +151,19 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center bg-black/72 px-4"
+        className="fixed inset-0 z-30 bg-black/72 mc-scroll-overlay mc-safe-area"
         data-testid="pause-statistics"
         {...stopEvents}
       >
-        <div className="w-full max-w-md bg-[#24272e] border-2 border-[#5c616b] p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
-          <h2 className="text-lg font-bold text-center mc-text-shadow pb-3 border-b border-white/15">
+        <div className="w-full min-h-full flex items-center justify-center py-2">
+        <div className="mc-options-card w-full max-w-md bg-[#24272e] border-2 border-[#5c616b] p-3 sm:p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
+          <h2 className="text-base sm:text-lg font-bold text-center mc-text-shadow pb-2 sm:pb-3 border-b border-white/15">
             Statistics
           </h2>
 
-          <div className="mt-3 divide-y divide-white/10">
+          <div className="mt-2 sm:mt-3 divide-y divide-white/10 max-h-[56dvh] overflow-y-auto pr-1">
             {rows.map(([label, val]) => (
-              <div key={label} className="flex items-center justify-between py-2 text-xs sm:text-sm">
+              <div key={label} className="flex items-center justify-between py-1.5 sm:py-2 text-xs sm:text-sm">
                 <span className="text-stone-300">{label}</span>
                 <span className="font-bold text-white tabular-nums">{val}</span>
               </div>
@@ -174,10 +177,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onUiClick();
               setView('menu');
             }}
-            className="mc-btn w-full mt-5 py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn w-full mt-3 sm:mt-5 py-2.5 text-sm font-bold cursor-pointer"
           >
             Done
           </button>
+        </div>
         </div>
       </div>
     );
@@ -186,16 +190,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   if (view === 'options') {
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center bg-black/72 px-4"
+        className="fixed inset-0 z-30 bg-black/72 mc-scroll-overlay mc-safe-area"
         data-testid="pause-options"
         {...stopEvents}
       >
-        <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#24272e] border-2 border-[#5c616b] p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
-          <h2 className="text-lg font-bold text-center mc-text-shadow pb-3 border-b border-white/15">
+        <div className="w-full min-h-full flex items-center justify-center py-2">
+        <div className="mc-options-card w-full max-w-2xl bg-[#24272e] border-2 border-[#5c616b] p-3 sm:p-5 text-white shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
+          <h2 className="text-base sm:text-lg font-bold text-center mc-text-shadow pb-2 sm:pb-3 border-b border-white/15">
             Options
           </h2>
 
-          <div className="mt-4">
+          <div className="mt-2.5 sm:mt-4">
             <OptionsPanel
               settings={settings}
               isFullscreen={isFullscreen}
@@ -214,10 +219,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onUiClick();
               setView('menu');
             }}
-            className="mc-btn w-full mt-5 py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn w-full mt-3 sm:mt-5 py-2.5 text-sm font-bold cursor-pointer"
           >
             Done
           </button>
+        </div>
         </div>
       </div>
     );
@@ -226,20 +232,21 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   // Main Pause Screen (Classic Minecraft Game Menu)
   return (
     <div
-      className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-black/68 px-4"
+      className="fixed inset-0 z-30 bg-black/68 mc-scroll-overlay mc-safe-area"
       data-testid="pause-menu"
       {...stopEvents}
     >
-      <div className="text-center mb-6">
-        <div className="text-2xl sm:text-3xl font-black tracking-[0.12em] text-[#f0f0ec] mc-text-shadow">
+      <div className="w-full min-h-full flex flex-col items-center justify-center py-2">
+      <div className="mc-pause-header text-center mb-4 sm:mb-6">
+        <div className="mc-pause-brand text-2xl sm:text-3xl font-black tracking-[0.12em] text-[#f0f0ec] mc-text-shadow">
           WHAT A CRAFT
         </div>
-        <h2 className="text-sm font-bold text-stone-300 mc-text-shadow mt-1 tracking-wide uppercase">
+        <h2 className="text-xs sm:text-sm font-bold text-stone-300 mc-text-shadow mt-0.5 tracking-wide uppercase">
           Game Menu
         </h2>
       </div>
 
-      <div className="w-full max-w-[360px] space-y-3">
+      <div className="mc-pause-menu w-full max-w-[360px] space-y-2.5 sm:space-y-3">
         <button
           type="button"
           data-testid="btn-back-to-game"
@@ -248,12 +255,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             onUiClick();
             onResume();
           }}
-          className="mc-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
         >
           Back to Game
         </button>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3">
           <button
             type="button"
             data-testid="btn-advancements"
@@ -262,7 +269,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onUiClick();
               setView('advancements');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Advancements
           </button>
@@ -275,7 +282,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onUiClick();
               setView('statistics');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Statistics
           </button>
@@ -289,7 +296,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             onUiClick();
             setView('options');
           }}
-          className="mc-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
         >
           Options...
         </button>
@@ -303,10 +310,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             setView('menu');
             onSaveAndQuit();
           }}
-          className="mc-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn w-full py-2.5 text-sm sm:text-base font-bold cursor-pointer"
         >
           Back to Title Screen
         </button>
+      </div>
       </div>
     </div>
   );

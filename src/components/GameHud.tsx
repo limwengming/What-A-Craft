@@ -174,7 +174,14 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Top Bar: unified responsive row with edge-anchored guiScale so compact viewports stay spacious */}
-      <div className="fixed top-2.5 inset-x-2.5 sm:top-3 sm:inset-x-3 flex items-start justify-between gap-2">
+      <div
+        className="fixed flex items-start justify-between gap-2"
+        style={{
+          top: 'max(8px, env(safe-area-inset-top))',
+          left: 'max(10px, env(safe-area-inset-left))',
+          right: 'max(10px, env(safe-area-inset-right))',
+        }}
+      >
         {/* Left: compact world/state badge (hidden when F3 debug screen is open so F3 takes top-left cleanly) */}
         <div
           className="min-w-0"
@@ -432,9 +439,10 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Bottom HUD Cluster: Item label, Survival Hearts & Hunger, 9-slot Hotbar */}
       <div
-        className="fixed bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[98vw]"
+        className="fixed left-1/2 flex flex-col items-center gap-1.5 max-w-[98vw]"
         style={{
-          transform: guiScale !== 1 ? `translateX(-50%) scale(${guiScale})` : undefined,
+          bottom: 'max(8px, env(safe-area-inset-bottom))',
+          transform: guiScale !== 1 ? `translateX(-50%) scale(${guiScale})` : 'translateX(-50%)',
           transformOrigin: 'bottom center',
         }}
       >

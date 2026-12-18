@@ -172,7 +172,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-6 pixelated"
+        className="fixed inset-0 z-30 bg-[#1d1713] pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="singleplayer-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -183,14 +183,15 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+        <div className="w-full min-h-full flex flex-col items-center justify-between py-1 sm:py-4">
+        <h2 className="mc-modal-title text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide shrink-0">
           Select World
         </h2>
 
         {/* World list container */}
-        <div className="w-full max-w-2xl flex-1 my-4 border-y-2 border-black/80 bg-black/55 overflow-y-auto px-3 py-3 space-y-2">
+        <div className="mc-modal-list w-full max-w-2xl flex-1 my-3 sm:my-4 border-y-2 border-black/80 bg-black/55 overflow-y-auto px-3 py-3 space-y-2 min-h-[110px]">
           {worlds.length === 0 ? (
-            <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center px-4">
+            <div className="h-full min-h-[110px] sm:min-h-[200px] flex flex-col items-center justify-center text-center px-4">
               <p className="text-sm sm:text-base font-bold text-stone-200 mc-text-shadow">
                 No saved worlds yet
               </p>
@@ -274,8 +275,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
 
         {/* Classic two-row bottom action bar */}
-        <div className="w-full max-w-2xl space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="w-full max-w-2xl space-y-1.5 sm:space-y-2.5 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
             <button
               type="button"
               data-testid="btn-play-selected"
@@ -286,7 +287,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 onPlayWorld(selectedWorld.id);
               }}
-              className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
             >
               Play Selected World
             </button>
@@ -302,12 +303,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 setNewMode('survival');
                 setView('create');
               }}
-              className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
             >
               Create New World
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
             <button
               type="button"
               data-testid="btn-delete-world"
@@ -318,7 +319,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 onDeleteWorld(selectedWorld.id);
               }}
-              className="mc-btn-danger py-2 text-sm font-bold cursor-pointer"
+              className="mc-btn-danger mc-modal-btn py-2 text-sm font-bold cursor-pointer"
             >
               Delete
             </button>
@@ -330,11 +331,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 setView('main');
               }}
-              className="mc-btn py-2 text-sm font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn py-2 text-sm font-bold cursor-pointer"
             >
               Cancel
             </button>
           </div>
+        </div>
         </div>
       </div>
     );
@@ -343,7 +345,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   if (view === 'create') {
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-8 pixelated"
+        className="fixed inset-0 z-30 bg-[#1d1713] pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="create-world-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -354,13 +356,14 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+        <div className="w-full min-h-full flex flex-col items-center justify-between py-2 sm:py-6 gap-2">
+        <h2 className="mc-modal-title text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide shrink-0">
           Create New World
         </h2>
 
-        <div className="w-full max-w-md space-y-5 my-auto">
+        <div className="w-full max-w-md space-y-2.5 sm:space-y-4">
           <div>
-            <label className="block text-xs font-bold text-stone-300 mb-1.5 mc-text-shadow">
+            <label className="block text-xs font-bold text-stone-300 mb-1 mc-text-shadow">
               World Name
             </label>
             <input
@@ -369,13 +372,13 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               value={newName}
               maxLength={32}
               onChange={(e) => setNewName(e.target.value)}
-              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2.5 text-sm text-white outline-none"
+              className="mc-modal-input w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
               placeholder="New World"
             />
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-bold text-stone-300 mc-text-shadow">
                 Seed for the World Generator
               </label>
@@ -397,7 +400,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               value={newSeed}
               maxLength={32}
               onChange={(e) => setNewSeed(e.target.value)}
-              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2.5 text-sm text-white outline-none"
+              className="mc-modal-input w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
               placeholder="Leave blank for random"
             />
           </div>
@@ -411,11 +414,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 setNewMode((prev) => (prev === 'survival' ? 'creative' : 'survival'));
               }}
-              className="mc-btn w-full py-2.5 text-sm font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn w-full py-2.5 text-sm font-bold cursor-pointer"
             >
               Game Mode: {newMode === 'survival' ? 'Survival' : 'Creative'}
             </button>
-            <p className="mt-1.5 text-xs text-stone-300 text-center mc-text-shadow">
+            <p className="mt-1 text-[11px] sm:text-xs text-stone-300 text-center mc-text-shadow">
               {newMode === 'survival'
                 ? 'Gather resources, craft items, manage Health & Hunger.'
                 : 'Unlimited blocks, instant mining, and double-tap Space flight.'}
@@ -423,7 +426,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
         </div>
 
-        <div className="w-full max-w-md grid grid-cols-2 gap-3">
+        <div className="w-full max-w-md grid grid-cols-2 gap-2.5 shrink-0">
           <button
             type="button"
             data-testid="btn-confirm-create"
@@ -438,7 +441,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 gameMode: newMode,
               });
             }}
-            className="mc-btn-green py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn-green mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Create World
           </button>
@@ -450,10 +453,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               onUiClick();
               setView('singleplayer');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Cancel
           </button>
+        </div>
         </div>
       </div>
     );
@@ -488,7 +492,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-5 pixelated overflow-y-auto"
+        className="fixed inset-0 z-30 bg-[#1d1713] pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="multiplayer-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -499,8 +503,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <div className="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+        <div className="w-full min-h-full flex flex-col items-center justify-between py-1 sm:py-3">
+        <div className="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <h2 className="mc-modal-title text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
             Play Multiplayer
           </h2>
           <div className="flex items-center gap-2 text-xs">
@@ -532,15 +537,15 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
 
         {(mpError || mpStatusNote) && (
-          <div className="w-full max-w-2xl mt-2 px-3 py-2 text-xs font-bold border bg-[#3d1b1b]/90 border-[#d66060] text-[#ffd7d7]">
+          <div className="w-full max-w-2xl mt-1.5 px-3 py-1.5 text-xs font-bold border bg-[#3d1b1b]/90 border-[#d66060] text-[#ffd7d7] shrink-0">
             {mpError ?? mpStatusNote}
           </div>
         )}
 
         {/* Room List */}
-        <div className="w-full max-w-2xl flex-1 my-3 border-y-2 border-black/80 bg-black/55 overflow-y-auto px-3 py-3 space-y-2 min-h-[160px]">
+        <div className="mc-modal-list w-full max-w-2xl flex-1 my-2 sm:my-3 border-y-2 border-black/80 bg-black/55 overflow-y-auto px-3 py-2 sm:py-3 space-y-2 min-h-[96px]">
           {mpRooms.length === 0 ? (
-            <div className="h-full min-h-[150px] flex flex-col items-center justify-center text-center px-4">
+            <div className="h-full min-h-[88px] sm:min-h-[140px] flex flex-col items-center justify-center text-center px-4">
               <Users className="w-8 h-8 text-stone-400 mb-2" />
               <p className="text-sm font-bold text-stone-200 mc-text-shadow">
                 No active rooms right now
@@ -617,15 +622,15 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
 
         {/* Direct Connect & Optional Admin Key */}
-        <div className="w-full max-w-2xl bg-black/50 border border-stone-600/80 p-3 mb-3 space-y-2">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="w-full max-w-2xl bg-black/50 border border-stone-600/80 p-2 sm:p-3 mb-2 sm:mb-3 space-y-1.5 sm:space-y-2 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2">
             <input
               type="text"
               data-testid="input-mp-direct"
               value={directTarget}
               onChange={(e) => setDirectTarget(e.target.value)}
               placeholder="Room Code (e.g. AB12CD) or wss://.../ws"
-              className="sm:col-span-2 bg-black border-2 border-stone-500 focus:border-white px-2.5 py-1.5 text-xs text-white outline-none"
+              className="mc-modal-input sm:col-span-2 bg-black border-2 border-stone-500 focus:border-white px-2.5 py-1.5 text-xs text-white outline-none"
             />
             <button
               type="button"
@@ -635,26 +640,26 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 handleDirectConnect();
               }}
-              className="mc-btn py-1.5 text-xs font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn py-1.5 text-xs font-bold cursor-pointer"
             >
               Direct Connect
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-300">
-            <span>Optional Admin Passkey (to use /kick, /tp, /gamemode, /clear):</span>
+            <span>Optional Admin Passkey:</span>
             <input
               type="password"
               data-testid="input-mp-join-secret"
               value={mpJoinSecret}
               onChange={(e) => setMpJoinSecret(e.target.value)}
               placeholder="Admin Secret (optional)"
-              className="bg-black border border-stone-500 focus:border-white px-2 py-1 text-xs text-white outline-none flex-1 min-w-[160px]"
+              className="mc-modal-input bg-black border border-stone-500 focus:border-white px-2 py-1 text-xs text-white outline-none flex-1 min-w-[140px]"
             />
           </div>
         </div>
 
         {/* Bottom Action Bar */}
-        <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0">
           <button
             type="button"
             data-testid="btn-mp-join-selected"
@@ -670,7 +675,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 adminSecret: mpJoinSecret.trim() || undefined,
               });
             }}
-            className="mc-btn-green py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn-green mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Join Room
           </button>
@@ -685,7 +690,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               setMpRoomSeed(randomSeed());
               setView('mp_create');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Create Room (Protected)
           </button>
@@ -697,10 +702,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               onUiClick();
               setView('main');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Back
           </button>
+        </div>
         </div>
       </div>
     );
@@ -748,7 +754,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-6 pixelated overflow-y-auto"
+        className="fixed inset-0 z-30 bg-[#1d1713] pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="mp-create-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -759,25 +765,26 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+        <div className="w-full min-h-full flex flex-col items-center justify-between py-2 sm:py-5 gap-2">
+        <h2 className="mc-modal-title text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide shrink-0">
           Create Protected Room
         </h2>
 
-        <div className="w-full max-w-md space-y-4 my-auto">
+        <div className="w-full max-w-md space-y-2.5 sm:space-y-3.5">
           {!mpAdminConfigured && (
-            <div className="p-2.5 bg-[#2a3320]/90 border border-[#84bf5c] text-xs text-[#e4ffd1]">
+            <div className="p-2 bg-[#2a3320]/90 border border-[#84bf5c] text-xs text-[#e4ffd1]">
               <div className="font-bold flex items-center gap-1.5">
                 <Shield className="w-4 h-4 text-[#b3f584]" />
                 <span>First-Time Server Setup</span>
               </div>
-              <p className="mt-1 text-[11px] text-stone-200">
+              <p className="mt-0.5 text-[11px] text-stone-200">
                 No server ADMIN_SECRET env var is set yet. Enter a passkey (6+ chars) below to claim host admin protection and create your room.
               </p>
             </div>
           )}
 
           {(mpError || mpStatusNote) && (
-            <div className="p-2.5 bg-[#3d1b1b]/90 border border-[#d66060] text-xs font-bold text-[#ffd7d7]">
+            <div className="p-2 bg-[#3d1b1b]/90 border border-[#d66060] text-xs font-bold text-[#ffd7d7]">
               {mpError ?? mpStatusNote}
             </div>
           )}
@@ -792,7 +799,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               value={mpRoomName}
               maxLength={24}
               onChange={(e) => setMpRoomName(e.target.value)}
-              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
+              className="mc-modal-input w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
             />
           </div>
 
@@ -818,11 +825,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               value={mpRoomSeed}
               maxLength={32}
               onChange={(e) => setMpRoomSeed(e.target.value)}
-              className="w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
+              className="mc-modal-input w-full bg-black border-2 border-stone-400 focus:border-white px-3 py-2 text-sm text-white outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               data-testid="btn-mp-toggle-mode"
@@ -830,7 +837,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onUiClick();
                 setMpRoomMode((prev) => (prev === 'survival' ? 'creative' : 'survival'));
               }}
-              className="mc-btn py-2 text-xs font-bold cursor-pointer"
+              className="mc-btn mc-modal-btn py-2 text-xs font-bold cursor-pointer"
             >
               Mode: {mpRoomMode === 'survival' ? 'Survival' : 'Creative'}
             </button>
@@ -861,12 +868,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               value={mpAdminSecret}
               onChange={(e) => setMpAdminSecret(e.target.value)}
               placeholder="Enter server Admin Secret..."
-              className="w-full bg-black border-2 border-[#d6b347] focus:border-white px-3 py-2 text-sm text-white outline-none"
+              className="mc-modal-input w-full bg-black border-2 border-[#d6b347] focus:border-white px-3 py-2 text-sm text-white outline-none"
             />
           </div>
         </div>
 
-        <div className="w-full max-w-md grid grid-cols-2 gap-3 mt-4">
+        <div className="w-full max-w-md grid grid-cols-2 gap-2.5 mt-2 shrink-0">
           <button
             type="button"
             data-testid="btn-mp-confirm-create"
@@ -876,7 +883,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               onUiClick();
               void handleProtectedCreate();
             }}
-            className="mc-btn-green py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn-green mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             {mpBusy ? 'Creating...' : 'Create & Join'}
           </button>
@@ -888,10 +895,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               onUiClick();
               setView('multiplayer');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-modal-btn py-2.5 text-sm font-bold cursor-pointer"
           >
             Cancel
           </button>
+        </div>
         </div>
       </div>
     );
@@ -900,7 +908,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   if (view === 'options') {
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-between bg-[#1d1713] px-4 py-6 sm:py-8 pixelated overflow-y-auto"
+        className="fixed inset-0 z-30 bg-[#1d1713] pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="title-options-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -911,11 +919,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide">
+        <div className="w-full min-h-full flex flex-col items-center justify-between py-2 sm:py-6 gap-2">
+        <h2 className="mc-modal-title text-xl sm:text-2xl font-bold text-white mc-text-shadow tracking-wide shrink-0">
           Options
         </h2>
 
-        <div className="w-full max-w-2xl my-auto bg-black/50 border-2 border-black/80 p-5">
+        <div className="mc-options-card w-full max-w-2xl bg-black/50 border-2 border-black/80 p-3 sm:p-5">
           <OptionsPanel
             settings={settings}
             isFullscreen={isFullscreen}
@@ -934,10 +943,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             onUiClick();
             setView('main');
           }}
-          className="mc-btn w-full max-w-xs py-2.5 text-sm font-bold cursor-pointer mt-4"
+          className="mc-btn mc-modal-btn w-full max-w-xs py-2.5 text-sm font-bold cursor-pointer mt-1 shrink-0"
         >
           Done
         </button>
+        </div>
       </div>
     );
   }
@@ -945,7 +955,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   if (view === 'quit') {
     return (
       <div
-        className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#1d1713] px-4 text-center pixelated"
+        className="fixed inset-0 z-30 bg-[#1d1713] text-center pixelated mc-scroll-overlay mc-safe-area"
         style={dirtStyle}
         data-testid="quit-screen"
         onMouseDown={(e) => e.stopPropagation()}
@@ -956,10 +966,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           e.stopPropagation();
         }}
       >
-        <h2 className="text-2xl font-bold text-white mc-text-shadow">
+        <div className="w-full min-h-full flex flex-col items-center justify-center py-4">
+        <h2 className="text-xl sm:text-2xl font-bold text-white mc-text-shadow">
           Thanks for playing What a Craft!
         </h2>
-        <p className="mt-2 text-sm text-stone-300 max-w-md mc-text-shadow">
+        <p className="mt-2 text-xs sm:text-sm text-stone-300 max-w-md mc-text-shadow">
           Your worlds and settings are safely saved in this browser. Close this tab or return to the title screen anytime.
         </p>
         <button
@@ -970,10 +981,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             onUiClick();
             setView('main');
           }}
-          className="mc-btn mt-6 px-8 py-2.5 text-sm font-bold cursor-pointer"
+          className="mc-btn mc-modal-btn mt-4 sm:mt-6 px-8 py-2.5 text-sm font-bold cursor-pointer"
         >
           Back to Title Screen
         </button>
+        </div>
       </div>
     );
   }
@@ -981,7 +993,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   // Main Panoramic Title Screen
   return (
     <div
-      className="fixed inset-0 z-20 flex flex-col items-center justify-between pointer-events-none px-4 py-8 sm:py-12"
+      className="mc-title-screen mc-scroll-overlay mc-safe-area fixed inset-0 z-20 pointer-events-auto px-4 py-6 sm:py-10"
       data-testid="title-screen"
     >
       {/* Subtle dark gradient framing behind logo and buttons only, keeping panoramic 3D terrain bright */}
@@ -993,165 +1005,167 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         }}
       />
 
-      {/* Top Minecraft-styled carved VOXELCRAFT logo + angled yellow pulsing splash text */}
-      <div className="relative mt-2 sm:mt-6 flex flex-col items-center">
-        <div className="relative">
-          <svg
-            viewBox="0 0 780 112"
-            className="w-[300px] sm:w-[540px] md:w-[660px] h-auto drop-shadow-[0_10px_0_rgba(0,0,0,0.68)]"
-            role="img"
-            aria-label="What a Craft"
-          >
-            <defs>
-              <linearGradient id="mcStoneGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#f5f5f2" />
-                <stop offset="46%" stopColor="#d4d4d0" />
-                <stop offset="52%" stopColor="#aeaea9" />
-                <stop offset="100%" stopColor="#858580" />
-              </linearGradient>
-            </defs>
-            {/* 3D carved extrusion shadow */}
-            <text
-              x="390"
-              y="84"
-              textAnchor="middle"
-              fontFamily="ui-monospace, Menlo, Consolas, monospace"
-              fontWeight="900"
-              fontSize="72"
-              letterSpacing="5"
-              fill="#26282b"
-              stroke="#141517"
-              strokeWidth="12"
-              strokeLinejoin="miter"
-              paintOrder="stroke fill"
-              transform="translate(0, 8)"
+      <div className="w-full min-h-full flex flex-col items-center justify-between">
+        {/* Top Minecraft-styled carved WHAT A CRAFT logo + angled yellow pulsing splash text */}
+        <div className="mc-title-logo-wrap relative mt-2 sm:mt-4 flex flex-col items-center shrink-0">
+          <div className="relative">
+            <svg
+              viewBox="0 0 780 112"
+              className="mc-title-logo w-[300px] sm:w-[540px] md:w-[660px] h-auto drop-shadow-[0_10px_0_rgba(0,0,0,0.68)]"
+              role="img"
+              aria-label="What a Craft"
             >
-              WHAT A CRAFT
-            </text>
-            {/* Crisp chiseled stone face */}
-            <text
-              x="390"
-              y="84"
-              textAnchor="middle"
-              fontFamily="ui-monospace, Menlo, Consolas, monospace"
-              fontWeight="900"
-              fontSize="72"
-              letterSpacing="5"
-              fill="url(#mcStoneGrad)"
-              stroke="#1a1c20"
-              strokeWidth="7"
-              strokeLinejoin="miter"
-              paintOrder="stroke fill"
-            >
-              WHAT A CRAFT
-            </text>
-          </svg>
+              <defs>
+                <linearGradient id="mcStoneGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f5f5f2" />
+                  <stop offset="46%" stopColor="#d4d4d0" />
+                  <stop offset="52%" stopColor="#aeaea9" />
+                  <stop offset="100%" stopColor="#858580" />
+                </linearGradient>
+              </defs>
+              {/* 3D carved extrusion shadow */}
+              <text
+                x="390"
+                y="84"
+                textAnchor="middle"
+                fontFamily="ui-monospace, Menlo, Consolas, monospace"
+                fontWeight="900"
+                fontSize="72"
+                letterSpacing="5"
+                fill="#26282b"
+                stroke="#141517"
+                strokeWidth="12"
+                strokeLinejoin="miter"
+                paintOrder="stroke fill"
+                transform="translate(0, 8)"
+              >
+                WHAT A CRAFT
+              </text>
+              {/* Crisp chiseled stone face */}
+              <text
+                x="390"
+                y="84"
+                textAnchor="middle"
+                fontFamily="ui-monospace, Menlo, Consolas, monospace"
+                fontWeight="900"
+                fontSize="72"
+                letterSpacing="5"
+                fill="url(#mcStoneGrad)"
+                stroke="#1a1c20"
+                strokeWidth="7"
+                strokeLinejoin="miter"
+                paintOrder="stroke fill"
+              >
+                WHAT A CRAFT
+              </text>
+            </svg>
 
-          {/* Pulsing yellow angled Splash Text */}
-          <div
-            data-testid="splash-text"
-            className="mc-splash absolute -right-2 sm:-right-6 bottom-0 sm:bottom-1 text-[#ffff33] font-bold text-sm sm:text-xl whitespace-nowrap select-none"
-          >
-            {splash}
+            {/* Pulsing yellow angled Splash Text */}
+            <div
+              data-testid="splash-text"
+              className="mc-splash mc-title-splash absolute -right-2 sm:-right-6 bottom-0 sm:bottom-1 text-[#ffff33] font-bold text-sm sm:text-xl whitespace-nowrap select-none"
+            >
+              {splash}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Classic centered vertical stack with Player Name box + Singleplayer + Multiplayer */}
-      <div
-        className="pointer-events-auto w-full max-w-[360px] space-y-2.5 my-auto"
-        onMouseDown={(e) => e.stopPropagation()}
-        onMouseUp={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-      >
-        <div className="bg-black/65 border-2 border-stone-500/80 px-3 py-2">
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-300 mb-1 mc-text-shadow">
-            Player Name
-          </label>
-          <input
-            type="text"
-            data-testid="input-player-name"
-            value={playerName}
-            maxLength={16}
-            onChange={(e) => onPlayerNameChange(e.target.value)}
-            onBlur={() => onPlayerNameChange(sanitizePlayerName(playerName))}
-            placeholder="Steve"
-            className="w-full bg-black border border-stone-500 focus:border-white px-2.5 py-1.5 text-sm font-bold text-white outline-none"
-          />
-        </div>
-
-        <button
-          type="button"
-          data-start="true"
-          data-testid="btn-singleplayer"
-          disabled={isTransitioning}
-          onMouseEnter={onUiHover}
-          onClick={() => {
-            if (isTransitioning) return;
-            onUiClick();
-            setView('singleplayer');
+        {/* Classic centered vertical stack with Player Name box + Singleplayer + Multiplayer */}
+        <div
+          className="mc-title-menu pointer-events-auto w-full max-w-[360px] space-y-2.5 my-2 shrink-0"
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
           }}
-          className="mc-btn-green w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
         >
-          Singleplayer
-        </button>
+          <div className="mc-title-name-box bg-black/65 border-2 border-stone-500/80 px-3 py-2">
+            <label className="mc-title-name-label block text-[10px] font-bold uppercase tracking-wider text-stone-300 mb-1 mc-text-shadow">
+              Player Name
+            </label>
+            <input
+              type="text"
+              data-testid="input-player-name"
+              value={playerName}
+              maxLength={16}
+              onChange={(e) => onPlayerNameChange(e.target.value)}
+              onBlur={() => onPlayerNameChange(sanitizePlayerName(playerName))}
+              placeholder="Steve"
+              className="mc-title-input w-full bg-black border border-stone-500 focus:border-white px-2.5 py-1.5 text-sm font-bold text-white outline-none"
+            />
+          </div>
 
-        <button
-          type="button"
-          data-testid="btn-multiplayer"
-          disabled={isTransitioning}
-          onMouseEnter={onUiHover}
-          onClick={() => {
-            if (isTransitioning) return;
-            onUiClick();
-            onClearMpError();
-            setView('multiplayer');
-            onRefreshMpRooms();
-          }}
-          className="mc-btn w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
-        >
-          Multiplayer
-        </button>
-
-        <div className="grid grid-cols-2 gap-3 pt-1">
           <button
             type="button"
-            data-testid="btn-title-options"
+            data-start="true"
+            data-testid="btn-singleplayer"
+            disabled={isTransitioning}
             onMouseEnter={onUiHover}
             onClick={() => {
+              if (isTransitioning) return;
               onUiClick();
-              setView('options');
+              setView('singleplayer');
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn-green mc-title-btn w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
           >
-            Options...
+            Singleplayer
           </button>
 
           <button
             type="button"
-            data-testid="btn-quit"
+            data-testid="btn-multiplayer"
+            disabled={isTransitioning}
             onMouseEnter={onUiHover}
             onClick={() => {
+              if (isTransitioning) return;
               onUiClick();
-              setView('quit');
+              onClearMpError();
+              setView('multiplayer');
+              onRefreshMpRooms();
             }}
-            className="mc-btn py-2.5 text-sm font-bold cursor-pointer"
+            className="mc-btn mc-title-btn w-full py-2.5 text-base font-bold tracking-wide cursor-pointer"
           >
-            Quit Game
+            Multiplayer
           </button>
-        </div>
-      </div>
 
-      {/* Single flat borderless bottom strip */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-stone-200/90 mc-text-shadow px-2">
-        <span>What a Craft 1.0</span>
-        <span className="hidden sm:inline">
-          WASD Move · Tap {settings.sprintKey === 'ctrl' ? 'Ctrl' : 'R'} Sprint · T Chat · E Inventory · F3 Debug
-        </span>
+          <div className="mc-title-btn-row grid grid-cols-2 gap-3 pt-1">
+            <button
+              type="button"
+              data-testid="btn-title-options"
+              onMouseEnter={onUiHover}
+              onClick={() => {
+                onUiClick();
+                setView('options');
+              }}
+              className="mc-btn mc-title-btn py-2.5 text-sm font-bold cursor-pointer"
+            >
+              Options...
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-quit"
+              onMouseEnter={onUiHover}
+              onClick={() => {
+                onUiClick();
+                setView('quit');
+              }}
+              className="mc-btn mc-title-btn py-2.5 text-sm font-bold cursor-pointer"
+            >
+              Quit Game
+            </button>
+          </div>
+        </div>
+
+        {/* Single flat borderless bottom strip */}
+        <div className="mc-title-footer w-full flex flex-wrap items-center justify-between gap-2 text-xs text-stone-200/90 mc-text-shadow px-2 shrink-0">
+          <span>What a Craft 1.0</span>
+          <span className="hidden sm:inline">
+            WASD Move · Tap {settings.sprintKey === 'ctrl' ? 'Ctrl' : 'R'} Sprint · T Chat · E Inventory · F3 Debug
+          </span>
+        </div>
       </div>
     </div>
   );
